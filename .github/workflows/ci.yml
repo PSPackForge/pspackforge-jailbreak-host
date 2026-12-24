@@ -1,0 +1,100 @@
+name: CI & License Compliance
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  test-and-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macOS (Apple Silicon)
+          - os: windows-latest
+            name: Windows (x64)
+          - os: ubuntu-22.04
+            name: Linux (x64)
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Linux Tauri/WebKitGTK build dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies & build UI
+        run: npm ci && npm run build
+
+      - name: Run Rust workspace unit tests (locked)
+        run: cargo test --workspace --locked
+
+      - name: Build release CLI & Tauri app binary
+        env:
+          SOURCE_DATE_EPOCH: "1766534400"
+        run: cargo build --workspace --release --locked
+
+      - name: Verify CLI version & license banner
+        shell: bash
+        run: ./target/release/pspackforge-jb-host --version
+
+      - name: Verify required legal notices are present
+        shell: bash
+        run: |
+          test -s LICENSE
+          test -s NOTICE
+          test -s THIRD_PARTY_NOTICES.md
+          test -s README.md
+          test -s docs/release-notes.md
+
+  license-audit:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          arguments: --all-features
+          command: check licenses sources
+
+  ps5-elnino-installer:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Run PS5 ElNino Offline Installer host unit tests
+        run: make -C ps5-elnino-installer test
+
+      - name: Build PSPackForge-ElNino-Installer.elf (ps5-payload-dev/sdk)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 unzip
+          curl -fsSL -o /tmp/ps5-payload-sdk.zip https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip
+          sudo unzip -q /tmp/ps5-payload-sdk.zip -d /opt
+          PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk make -C ps5-elnino-installer
+
+      - name: Upload PSPackForge-ElNino-Installer.elf artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pspf-elnino-installer-elf
+          path: |
+            ps5-elnino-installer/PSPackForge-ElNino-Installer.elf
+            ps5-elnino-installer/LICENSE
+          if-no-files-found: error

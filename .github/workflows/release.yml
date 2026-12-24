@@ -1,0 +1,392 @@
+name: Build Cross-Platform Jailbreak Host Releases
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: "jb-host-test-linux"
+
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            clang-18 \
+            lld-18 \
+            unzip
+
+      - name: Install npm dependencies and build frontend
+        run: npm ci && npm run build
+
+      - name: Run Rust workspace unit tests (locked)
+        run: cargo test --workspace --locked
+
+      - name: Run PS5 ElNino Offline Installer host unit tests
+        run: make -C ps5-elnino-installer test
+
+      - name: Build PSPackForge-ElNino-Installer.elf (ps5-payload-dev/sdk)
+        run: |
+          curl -fsSL -o /tmp/ps5-payload-sdk.zip https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip
+          sudo unzip -q /tmp/ps5-payload-sdk.zip -d /opt
+          PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk make -C ps5-elnino-installer
+
+      - name: Upload PSPackForge-ElNino-Installer.elf artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pspf-elnino-installer-elf
+          path: |
+            ps5-elnino-installer/PSPackForge-ElNino-Installer.elf
+            ps5-elnino-installer/LICENSE
+          if-no-files-found: error
+
+  create-release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    outputs:
+      release_id: ${{ steps.ensure.outputs.release_id }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Ensure single draft release exists
+        id: ensure
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          EXISTING_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n 1 || true)
+          if [ -n "$EXISTING_ID" ]; then
+            echo "release_id=$EXISTING_ID" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { capture=1; next }
+            capture && $0 ~ "^## \\[" { exit }
+            capture { print }
+          ' docs/release-notes.md | sed '/^[[:space:]]*$/,$!d' > "$NOTES_FILE"
+          if [ ! -s "$NOTES_FILE" ]; then
+            printf 'Cross-platform PSPackForge Jailbreak Host %s installers for macOS, Windows, and Linux.\n' "$TAG" > "$NOTES_FILE"
+          fi
+          printf '\n---\nOfficial downloads & documentation: https://pspackforge.com/jailbreak-host\n' >> "$NOTES_FILE"
+
+          gh release create "$TAG" -R "${{ github.repository }}" --draft --title "PSPackForge Jailbreak Host $TAG" --notes-file "$NOTES_FILE"
+          CREATED_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n 1)
+          echo "release_id=$CREATED_ID" >> "$GITHUB_OUTPUT"
+
+  publish-tauri:
+    needs: [test, create-release]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            rust_target: aarch64-apple-darwin
+            args: "--target aarch64-apple-darwin"
+          - platform: macos-latest
+            rust_target: x86_64-apple-darwin
+            args: "--target x86_64-apple-darwin"
+          - platform: windows-latest
+            rust_target: ""
+            args: ""
+          - platform: ubuntu-22.04
+            rust_target: ""
+            args: ""
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: "jb-host-${{ matrix.platform }}-${{ matrix.rust_target || 'default' }}"
+
+      - name: Install Linux Tauri dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Prepare Apple notarization API key
+        if: matrix.platform == 'macos-latest'
+        env:
+          RAW_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          RAW_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          RAW_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+        run: |
+          CLEAN_KEY=$(printf '%s' "$RAW_APPLE_API_KEY" | tr -d '\r\n[:space:]')
+          CLEAN_ISSUER=$(printf '%s' "$RAW_APPLE_API_ISSUER" | tr -d '\r\n[:space:]')
+          CLEAN_IDENTITY=$(printf '%s' "$RAW_APPLE_SIGNING_IDENTITY" | tr -d '\r\n')
+          if [ -n "$CLEAN_KEY" ]; then
+            echo "APPLE_API_KEY=$CLEAN_KEY" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$CLEAN_ISSUER" ]; then
+            echo "APPLE_API_ISSUER=$CLEAN_ISSUER" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$CLEAN_IDENTITY" ]; then
+            echo "APPLE_SIGNING_IDENTITY=$CLEAN_IDENTITY" >> "$GITHUB_ENV"
+          fi
+          if [ -n "${APPLE_API_KEY_CONTENT:-}" ]; then
+            KEY_PATH="$RUNNER_TEMP/AuthKey_${CLEAN_KEY:-key}.p8"
+            python3 - "$KEY_PATH" <<'__PY__'
+          import base64, os, re, sys
+
+          out_path = sys.argv[1]
+          raw = os.environ.get("APPLE_API_KEY_CONTENT", "").strip().strip('"').strip("'")
+          if not raw:
+              sys.exit("APPLE_API_KEY_CONTENT is empty after trimming")
+
+          text = raw.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
+          if "-----BEGIN" not in text:
+              compact = re.sub(r"\s+", "", text)
+              pad = (-len(compact)) % 4
+              try:
+                  decoded = base64.b64decode(compact + ("=" * pad)).decode("utf-8", errors="strict")
+                  text = decoded.replace("\r\n", "\n").replace("\r", "\n")
+              except Exception as exc:
+                  sys.exit(f"APPLE_API_KEY_CONTENT is not PEM and failed base64 decode: {exc}")
+
+          m = re.search(r"(-----BEGIN [A-Z0-9 ]+-----)([\s\S]+?)(-----END [A-Z0-9 ]+-----)", text)
+          if not m:
+              sys.exit("APPLE_API_KEY_CONTENT is missing valid PEM BEGIN/END markers")
+
+          header, body, footer = m.group(1), re.sub(r"\s+", "", m.group(2)), m.group(3)
+          wrapped = "\n".join(body[i:i+64] for i in range(0, len(body), 64))
+          pem = f"{header}\n{wrapped}\n{footer}\n"
+
+          with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
+              fh.write(pem)
+          os.chmod(out_path, 0o600)
+          __PY__
+            if ! openssl pkey -in "$KEY_PATH" -noout >/dev/null 2>&1; then
+              echo "::error::APPLE_API_KEY_CONTENT decoded cleanly to PEM headers, but failed OpenSSL private-key validation."
+              exit 1
+            fi
+            echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+          fi
+
+      - name: Extract detailed release notes from release-notes.md
+        id: notes
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          NOTES=$(awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { capture=1; next }
+            capture && $0 ~ "^## \\[" { exit }
+            capture { print }
+          ' docs/release-notes.md | sed '/^[[:space:]]*$/,$!d')
+          if [ -z "$NOTES" ]; then
+            NOTES="Cross-platform PSPackForge Jailbreak Host v$VERSION installers for macOS, Windows, and Linux."
+          fi
+          {
+            echo "RELEASE_BODY<<__PSPF_JBHOST_EOF__"
+            printf '%s\n' "$NOTES"
+            echo ""
+            echo "---"
+            echo "Official downloads & documentation: https://pspackforge.com/jailbreak-host"
+            echo "__PSPF_JBHOST_EOF__"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Tauri bundle
+        uses: tauri-apps/tauri-action@v0
+        env:
+          NO_STRIP: "true"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ env.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ env.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ env.APPLE_API_ISSUER }}
+        with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          tagName: v__VERSION__
+          releaseName: "PSPackForge Jailbreak Host v__VERSION__"
+          releaseBody: ${{ env.RELEASE_BODY }}
+          releaseDraft: true
+          prerelease: false
+          args: "${{ matrix.args }}"
+
+  deploy-vps:
+    needs: [create-release, publish-tauri]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download ElNino Offline Installer ELF artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pspf-elnino-installer-elf
+          path: ${{ runner.temp }}/pspf-elnino-installer
+
+      - name: Upload ElNino Offline Installer ELF to GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          gh release upload "v${VERSION}" \
+            "${{ runner.temp }}/pspf-elnino-installer/PSPackForge-ElNino-Installer.elf" \
+            -R "${{ github.repository }}" --clobber
+
+      - name: Download release assets and rewrite latest.json for pspackforge.com/updates/jb-host
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          mkdir -p "$RUNNER_TEMP/vps-assets"
+          python3 - "$RUNNER_TEMP/vps-assets" "$RUNNER_TEMP/latest.json" "$TAG" "${{ github.repository }}" <<'__PY__'
+          import json, os, subprocess, sys
+
+          assets_dir, dst_path, tag, repo = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+          releases = json.loads(subprocess.check_output([
+              "gh", "api", f"repos/{repo}/releases"
+          ], text=True))
+          matching = [r for r in releases if r.get("tag_name") == tag]
+          if not matching:
+              raise SystemExit(f"::error::No GitHub release found for {tag}")
+
+          merged_json = None
+          platforms = {}
+
+          for rel in matching:
+              for asset in rel.get("assets", []):
+                  name = asset["name"]
+                  url = asset["url"]
+                  out_path = os.path.join(assets_dir, name)
+                  subprocess.check_call([
+                      "gh", "api", "-H", "Accept: application/octet-stream", url
+                  ], stdout=open(out_path, "wb"))
+                  if name == "latest.json":
+                      with open(out_path, "r", encoding="utf-8") as fh:
+                          part = json.load(fh)
+                      if merged_json is None:
+                          merged_json = dict(part)
+                      platforms.update(part.get("platforms", {}))
+
+          if merged_json is None:
+              raise SystemExit(f"::error::latest.json was not found in release {tag}")
+
+          for entry in platforms.values():
+              if isinstance(entry, dict) and isinstance(entry.get("url"), str):
+                  fname = entry["url"].rstrip("/").split("/")[-1]
+                  entry["url"] = f"https://pspackforge.com/downloads/jb-host/{tag}/{fname}"
+
+          if "darwin-aarch64" not in platforms and "darwin-aarch64-app" in platforms:
+              platforms["darwin-aarch64"] = dict(platforms["darwin-aarch64-app"])
+          if "darwin-x86_64" not in platforms and "darwin-x86_64-app" in platforms:
+              platforms["darwin-x86_64"] = dict(platforms["darwin-x86_64-app"])
+
+          merged_json["platforms"] = platforms
+          with open(dst_path, "w", encoding="utf-8", newline="\n") as fh:
+              json.dump(merged_json, fh, indent=2)
+              fh.write("\n")
+          __PY__
+          rm -f "$RUNNER_TEMP/vps-assets/latest.json"
+          echo "DEPLOY_TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Upload installers, ElNino Installer ELF, and updater manifest to Linode VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VPS_HOST:-}" ] || [ -z "${VPS_USER:-}" ] || [ -z "${VPS_SSH_KEY:-}" ]; then
+            echo "::error::VPS_HOST, VPS_USER, or VPS_SSH_KEY secret is not configured"
+            exit 1
+          fi
+          install -d -m 700 "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$RUNNER_TEMP/ssh/deploy_key"
+          chmod 600 "$RUNNER_TEMP/ssh/deploy_key"
+          if [ -n "${VPS_SSH_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
+          else
+            ssh-keyscan -T 10 "$VPS_HOST" > "$RUNNER_TEMP/ssh/known_hosts" 2>/dev/null
+          fi
+          chmod 644 "$RUNNER_TEMP/ssh/known_hosts"
+
+          SSH_OPTS="-i $RUNNER_TEMP/ssh/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/ssh/known_hosts -o StrictHostKeyChecking=yes"
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" "mkdir -p /var/www/pspackforge/dist/downloads/jb-host/${DEPLOY_TAG} /var/www/pspackforge/dist/downloads/latest /var/www/pspackforge/dist/updates/jb-host"
+          rsync -avz -e "ssh $SSH_OPTS" "$RUNNER_TEMP/vps-assets/" "${VPS_USER}@${VPS_HOST}:/var/www/pspackforge/dist/downloads/jb-host/${DEPLOY_TAG}/"
+
+          if [ -f "${{ runner.temp }}/pspf-elnino-installer/PSPackForge-ElNino-Installer.elf" ]; then
+            ELF_SHA=$(sha256sum "${{ runner.temp }}/pspf-elnino-installer/PSPackForge-ElNino-Installer.elf" | awk '{print $1}')
+            ELF_DATE=$(date -u +%Y-%m-%d)
+            printf '{\n  "version": "%s",\n  "url": "https://pspackforge.com/downloads/jb-host/%s/PSPackForge-ElNino-Installer.elf",\n  "sha256": "%s",\n  "date": "%s"\n}\n' \
+              "$DEPLOY_TAG" "$DEPLOY_TAG" "$ELF_SHA" "$ELF_DATE" > "$RUNNER_TEMP/pspackforge-elnino-installer.json"
+            rsync -avz -e "ssh $SSH_OPTS" "${{ runner.temp }}/pspf-elnino-installer/PSPackForge-ElNino-Installer.elf" "${VPS_USER}@${VPS_HOST}:/var/www/pspackforge/dist/downloads/latest/PSPackForge-ElNino-Installer.elf"
+            rsync -avz -e "ssh $SSH_OPTS" "$RUNNER_TEMP/pspackforge-elnino-installer.json" "${VPS_USER}@${VPS_HOST}:/var/www/pspackforge/dist/downloads/latest/pspackforge-elnino-installer.json"
+          fi
+
+          rsync -avz -e "ssh $SSH_OPTS" "$RUNNER_TEMP/latest.json" "${VPS_USER}@${VPS_HOST}:/var/www/pspackforge/dist/updates/jb-host/latest.json.tmp"
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" "mv /var/www/pspackforge/dist/updates/jb-host/latest.json.tmp /var/www/pspackforge/dist/updates/jb-host/latest.json"
+
+      - name: Publish public GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "${DEPLOY_TAG}" -R "${{ github.repository }}" --draft=false

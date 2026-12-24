@@ -1,0 +1,57 @@
+PSPackForge Jailbreak Host
+Copyright (c) 2026 Enyutech LLC (PSPackForge). All rights reserved.
+
+Author: David Rodriguez
+Copyright Holder / Publisher: Enyutech LLC (https://enyutech.com)
+Official Project Website: https://pspackforge.com
+Desktop Companion Releases: https://github.com/PSPackForge/pspackforge-releases
+
+License (Source-Available — Noncommercial)
+------------------------------------------
+This repository is licensed under the PolyForm Noncommercial License 1.0.0
+(SPDX: PolyForm-Noncommercial-1.0.0). See the verbatim LICENSE file in the
+repository root. This software is Source-Available and is NOT OSI-approved
+open-source software. Commercial use, paid resale, paid hosting, or commercial
+bundling requires a separate commercial license from Enyutech LLC.
+
+Required Attribution
+--------------------
+When redistributing or hosting permitted noncommercial copies or modifications,
+you must retain this NOTICE file, the LICENSE file, and clear attribution to
+PSPackForge (https://pspackforge.com) and Enyutech LLC (https://enyutech.com).
+
+Trademarks
+----------
+"PSPackForge", "pspackforge.com", "payloads.pspackforge.com", "Enyutech",
+"Enyutech LLC", and the PSPackForge logos/artwork (including files under
+`src-tauri/icons/`) are trademarks of Enyutech LLC. As stated in the PolyForm
+Noncommercial License 1.0.0, no trademark rights are granted by this license;
+third-party forks must replace the PSPackForge brand icons and wordmarks.
+
+Upstream Exploit Hosts (Runtime-Fetched Only)
+---------------------------------------------
+This repository does NOT bundle, vendor, or redistribute third-party PS4/PS5
+exploit files or payloads. When a user clicks Sync or runs `sync`, assets are
+downloaded directly at runtime from their upstream repositories under their
+respective licenses:
+- itsPLK/ps5-webkit-autoloader (https://github.com/itsPLK/ps5-webkit-autoloader, GPL-3.0)
+- BreadJS/elnino (https://github.com/BreadJS/elnino, GPL-3.0 — by BreadJS, Ascend & GK1899;
+  PSPackForge's clean-room offline cacher & Media-tab installer only caches the user's
+  runtime-synced ElNino copy offline on their console)
+- ArabPixel/WebKitty (https://github.com/ArabPixel/WebKitty)
+- drakmor/nanoDNS (https://github.com/drakmor/nanoDNS)
+- seregonwar/zftpd (https://github.com/seregonwar/zftpd)
+
+Standalone PS5 Payload Subproject (`ps5-elnino-installer/`)
+-----------------------------------------------------------
+The standalone C payload source in `ps5-elnino-installer/` is a separate
+subproject licensed under GNU General Public License v3.0 or later
+(`GPL-3.0-or-later`; see `ps5-elnino-installer/LICENSE`) due to linking
+against `ps5-payload-dev/sdk` (https://github.com/ps5-payload-dev/sdk, GPL-3.0).
+It is never linked into or embedded inside the PolyForm Noncommercial Rust/Tauri
+application or CLI binaries.
+
+Third-Party Rust Dependencies
+-----------------------------
+See THIRD_PARTY_NOTICES.md for the complete inventory of third-party Rust
+crates and their permissive licenses.

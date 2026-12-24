@@ -1,0 +1,29 @@
+[package]
+name = "pspackforge-jb-host-app"
+version = "0.1.0"
+description = "PSPackForge Jailbreak Host — Standalone Tauri v2 desktop application"
+authors = ["Enyutech LLC (PSPackForge)", "David Rodriguez <david@enyutech.com>"]
+homepage = "https://pspackforge.com/jailbreak-host"
+repository = "https://github.com/PSPackForge/pspackforge-jailbreak-host"
+edition = "2021"
+rust-version = "1.94"
+license-file = "../LICENSE"
+publish = false
+
+[lib]
+name = "pspackforge_jb_host_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+pspackforge-jb-host = { path = ".." }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }

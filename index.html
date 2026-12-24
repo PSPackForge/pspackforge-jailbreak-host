@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PSPackForge Jailbreak Host — by Enyutech LLC</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem("pspf_jb_theme") || "system";
+          var isDark =
+            pref === "dark" ||
+            (pref === "system" &&
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", isDark);
+        } catch (_) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-100 text-slate-900 antialiased selection:bg-cyan-500/30 dark:bg-[#070B14] dark:text-slate-100">
+    <div id="root"></div>
+    <script type="module" src="/ui/src/main.tsx"></script>
+  </body>
+</html>

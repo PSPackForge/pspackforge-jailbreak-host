@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="pf-jb-bg" x1="128" y1="80" x2="896" y2="944" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18243B" />
+      <stop offset="55%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#070B14" />
+    </linearGradient>
+    <radialGradient id="pf-jb-glow" cx="512" cy="512" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.2" />
+      <stop offset="55%" stop-color="#4F46E5" stop-opacity="0.09" />
+      <stop offset="100%" stop-color="#070B14" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="pf-jb-border" x1="96" y1="96" x2="928" y2="928" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#06B6D4" />
+    </linearGradient>
+    <linearGradient id="pf-jb-core" x1="64" y1="16" x2="64" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="55%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#070B14" />
+    </linearGradient>
+    <linearGradient id="pf-jb-blade" x1="18" y1="14" x2="42" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="60%" stop-color="#E2E8F0" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <linearGradient id="pf-jb-led" x1="64" y1="18" x2="64" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="52%" stop-color="#06B6D4" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+    <linearGradient id="pf-jb-badge" x1="640" y1="620" x2="920" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="55%" stop-color="#06B6D4" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+    <clipPath id="pf-jb-squircle">
+      <rect x="54" y="54" width="916" height="916" rx="202" />
+    </clipPath>
+  </defs>
+
+  <rect x="48" y="48" width="928" height="928" rx="208" fill="url(#pf-jb-bg)" />
+  <rect x="48" y="48" width="928" height="928" rx="208" fill="url(#pf-jb-glow)" />
+
+  <g clip-path="url(#pf-jb-squircle)">
+    <!-- Subtle dark prison bars behind the console -->
+    <g stroke="#334155" stroke-width="24" opacity="0.55">
+      <line x1="196" y1="54" x2="196" y2="970" />
+      <line x1="354" y1="54" x2="354" y2="310" />
+      <line x1="354" y1="710" x2="354" y2="970" />
+      <line x1="670" y1="54" x2="670" y2="310" />
+      <line x1="670" y1="710" x2="670" y2="970" />
+      <line x1="828" y1="54" x2="828" y2="970" />
+    </g>
+
+    <!-- Official PSPackForge Console-Forge PS5 Silhouette -->
+    <g transform="translate(88 94) scale(6.0)">
+      <path d="M37 25C43 20.5 53 18.5 64 18.5C75 18.5 85 20.5 91 25L95 114C95 115.657 93.657 117 92 117H36C34.343 117 33 115.657 33 114L37 25Z" fill="url(#pf-jb-core)" />
+      <path d="M39 27C44.8 23 53.8 21.2 64 21.2C74.2 21.2 83.2 23 89 27" stroke="#334155" stroke-width="1.5" stroke-linecap="round" />
+      <path d="M39.5 28.5C37.2 54 36.2 82 36 113.5" stroke="url(#pf-jb-led)" stroke-width="3.2" stroke-linecap="round" />
+      <path d="M88.5 28.5C90.8 54 91.8 82 92 113.5" stroke="url(#pf-jb-led)" stroke-width="3.2" stroke-linecap="round" />
+      <path d="M21 15.5C20.6 13.8 22.3 12.6 23.8 13.5L36.2 21C37.3 21.7 37.9 22.9 37.8 24.2C35.2 53.5 34.4 83.2 34.4 114.5C34.4 115.9 33.3 117 31.9 117H22.2C20.7 117 19.6 115.7 19.8 114.2C22.4 88 23.5 55.5 21 15.5Z" fill="url(#pf-jb-blade)" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="1.2" />
+      <path d="M107 15.5C107.4 13.8 105.7 12.6 104.2 13.5L91.8 21C90.7 21.7 90.1 22.9 90.2 24.2C92.8 53.5 93.6 83.2 93.6 114.5C93.6 115.9 94.7 117 96.1 117H105.8C107.3 117 108.4 115.7 108.2 114.2C105.6 88 104.5 55.5 107 15.5Z" fill="url(#pf-jb-blade)" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="1.2" />
+      <path d="M24 116V98L28.5 93.5V81M28.5 116V104L31.5 101V89" stroke="#64748B" stroke-opacity="0.65" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="28.5" cy="79.5" r="1.6" fill="#4F46E5" />
+      <circle cx="31.5" cy="87.5" r="1.4" fill="#06B6D4" />
+      <path d="M104 116V98L99.5 93.5V81M99.5 116V104L96.5 101V89" stroke="#64748B" stroke-opacity="0.65" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="99.5" cy="79.5" r="1.6" fill="#06B6D4" />
+      <circle cx="96.5" cy="87.5" r="1.4" fill="#4F46E5" />
+      <!-- Unlocked Isometric Package Cube -->
+      <path d="M48 61.5L63.2 70V87.5L48 79V61.5Z" fill="#4F46E5" />
+      <path d="M80 61.5L64.8 70V87.5L80 79V61.5Z" fill="#06B6D4" />
+      <path d="M50.5 59.5L64 67.2L77.5 59.5" stroke="#67E8F9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M64 43L79.5 51.8L64 60.5L48.5 51.8L64 43Z" fill="#67E8F9" />
+      <path d="M64 48L70.5 51.7L64 55.4L57.5 51.7L64 48Z" fill="#0F172A" fill-opacity="0.72" />
+    </g>
+
+    <!-- Companion "UNLOCKED" Padlock Seal Badge (Bottom-Right) -->
+    <circle cx="776" cy="776" r="158" fill="#070B14" />
+    <circle cx="776" cy="776" r="142" fill="url(#pf-jb-badge)" stroke="#A5F3FC" stroke-width="6" />
+    <circle cx="776" cy="776" r="122" fill="#0B1325" />
+    <path d="M744 770 V734 C744 708 762 692 784 692 C804 692 818 704 822 722" stroke="#67E8F9" stroke-width="20" stroke-linecap="round" fill="none" />
+    <rect x="716" y="768" width="120" height="94" rx="22" fill="url(#pf-jb-badge)" />
+    <circle cx="776" cy="808" r="14" fill="#070B14" />
+    <rect x="770" y="814" width="12" height="24" rx="5" fill="#070B14" />
+  </g>
+
+  <rect x="54" y="54" width="916" height="916" rx="202" stroke="url(#pf-jb-border)" stroke-width="12" />
+</svg>

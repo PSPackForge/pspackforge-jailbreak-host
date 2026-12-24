@@ -1,0 +1,343 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" role="img" aria-label="ElNino Offline by BreadJS &amp; PSPackForge">
+  <!--
+    ElNino Offline Installer Emblem (BreadJS x PSPackForge)
+    - PSPackForge Console-Forge blades, LED channels & unlocked package cube:
+      Copyright (c) 2026 Enyutech LLC (PSPackForge).
+    - Smiling golden bread loaf mascot: Attribution & tribute to BreadJS
+      (https://github.com/BreadJS/elnino, GPL-3.0).
+  -->
+  <defs>
+    <!-- Full-bleed PS5 Obsidian tile background -->
+    <linearGradient id="pf-tile-bg" x1="120" y1="64" x2="904" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18243B" />
+      <stop offset="52%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#070B14" />
+    </linearGradient>
+
+    <!-- Dual Cyan/Indigo + Warm Golden-Toast ambient glow -->
+    <radialGradient id="pf-cyan-glow" cx="512" cy="760" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#4F46E5" stop-opacity="0.11" />
+      <stop offset="100%" stop-color="#070B14" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="bread-warm-glow" cx="512" cy="432" r="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.26" />
+      <stop offset="55%" stop-color="#D97706" stop-opacity="0.09" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Tile accent border (PSPackForge Indigo -> Cyan) -->
+    <linearGradient id="pf-tile-border" x1="64" y1="64" x2="960" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="50%" stop-color="#06B6D4" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+
+    <!-- PSPackForge Console-Forge gradients -->
+    <linearGradient id="pf-core" x1="64" y1="16" x2="64" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="55%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#070B14" />
+    </linearGradient>
+    <linearGradient id="pf-blade-l" x1="18" y1="14" x2="42" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="60%" stop-color="#E2E8F0" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <linearGradient id="pf-blade-r" x1="110" y1="14" x2="86" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="60%" stop-color="#E2E8F0" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+    <linearGradient id="pf-led" x1="64" y1="18" x2="64" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="52%" stop-color="#06B6D4" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+
+    <!-- PSPackForge Unlocked Isometric Cube gradients -->
+    <linearGradient id="pf-cube-top" x1="48" y1="45" x2="80" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9" />
+      <stop offset="100%" stop-color="#06B6D4" />
+    </linearGradient>
+    <linearGradient id="pf-cube-l" x1="46" y1="59" x2="64" y2="85" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#3730A3" />
+    </linearGradient>
+    <linearGradient id="pf-cube-r" x1="64" y1="59" x2="82" y2="85" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+
+    <!-- BreadJS Golden Loaf gradients -->
+    <linearGradient id="bread-medallion" x1="350" y1="255" x2="674" y2="605" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D7AB70" />
+      <stop offset="55%" stop-color="#C69559" />
+      <stop offset="100%" stop-color="#A6743E" />
+    </linearGradient>
+    <linearGradient id="bread-side-top" x1="465" y1="288" x2="660" y2="545" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A65320" />
+      <stop offset="46%" stop-color="#763310" />
+      <stop offset="100%" stop-color="#4B1D07" />
+    </linearGradient>
+    <linearGradient id="bread-overhang-fade" x1="590" y1="434" x2="590" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#381303" stop-opacity="0.48" />
+      <stop offset="100%" stop-color="#381303" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="bread-crust-front" x1="370" y1="300" x2="565" y2="555" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BF6728" />
+      <stop offset="55%" stop-color="#9A4817" />
+      <stop offset="100%" stop-color="#77330F" />
+    </linearGradient>
+    <linearGradient id="bread-crumb-rim" x1="392" y1="318" x2="542" y2="538" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FCE4B4" />
+      <stop offset="100%" stop-color="#E6B26B" />
+    </linearGradient>
+    <linearGradient id="bread-crumb-face" x1="398" y1="324" x2="536" y2="530" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF1CE" />
+      <stop offset="58%" stop-color="#FAD496" />
+      <stop offset="100%" stop-color="#F1BB72" />
+    </linearGradient>
+    <radialGradient id="bread-blush" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F0946D" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#F0946D" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Soft drop shadows -->
+    <filter id="soft-shadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#020617" flood-opacity="0.6" />
+    </filter>
+    <filter id="cube-shadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#020617" flood-opacity="0.55" />
+    </filter>
+    <clipPath id="medallion-clip">
+      <circle cx="512" cy="432" r="172" />
+    </clipPath>
+  </defs>
+
+  <!-- Full-bleed background (clean on PS5 Media tile + subtle inset border) -->
+  <rect x="0" y="0" width="1024" height="1024" rx="184" fill="url(#pf-tile-bg)" />
+  <rect x="0" y="0" width="1024" height="1024" rx="184" fill="url(#pf-cyan-glow)" />
+  <rect x="0" y="0" width="1024" height="1024" rx="184" fill="url(#bread-warm-glow)" />
+  <rect x="28" y="28" width="968" height="968" rx="160" stroke="url(#pf-tile-border)" stroke-width="10" stroke-opacity="0.9" />
+
+  <!-- PSPackForge Official Console-Forge Blades, Core, LED Channels & PCB Traces -->
+  <g transform="translate(86 82) scale(6.66)">
+    <!-- Central Obsidian Console Core -->
+    <path
+      d="M37 25C43 20.5 53 18.5 64 18.5C75 18.5 85 20.5 91 25L95 114C95 115.657 93.657 117 92 117H36C34.343 117 33 115.657 33 114L37 25Z"
+      fill="url(#pf-core)"
+    />
+    <!-- Core Rim Highlight -->
+    <path
+      d="M39 27C44.8 23 53.8 21.2 64 21.2C74.2 21.2 83.2 23 89 27"
+      stroke="#334155"
+      stroke-width="1.5"
+      stroke-linecap="round"
+    />
+    <!-- Left & Right LED Lightbar Channels (uninterrupted!) -->
+    <path
+      d="M39.5 28.5C37.2 54 36.2 82 36 113.5"
+      stroke="url(#pf-led)"
+      stroke-width="3.4"
+      stroke-linecap="round"
+    />
+    <path
+      d="M88.5 28.5C90.8 54 91.8 82 92 113.5"
+      stroke="url(#pf-led)"
+      stroke-width="3.4"
+      stroke-linecap="round"
+    />
+
+    <!-- Left Outer Curved PS5 Blade -->
+    <path
+      d="M21 15.5C20.6 13.8 22.3 12.6 23.8 13.5L36.2 21C37.3 21.7 37.9 22.9 37.8 24.2C35.2 53.5 34.4 83.2 34.4 114.5C34.4 115.9 33.3 117 31.9 117H22.2C20.7 117 19.6 115.7 19.8 114.2C22.4 88 23.5 55.5 21 15.5Z"
+      fill="url(#pf-blade-l)"
+      stroke="#94A3B8"
+      stroke-opacity="0.45"
+      stroke-width="1.2"
+    />
+
+    <!-- Right Outer Curved PS5 Blade -->
+    <path
+      d="M107 15.5C107.4 13.8 105.7 12.6 104.2 13.5L91.8 21C90.7 21.7 90.1 22.9 90.2 24.2C92.8 53.5 93.6 83.2 93.6 114.5C93.6 115.9 94.7 117 96.1 117H105.8C107.3 117 108.4 115.7 108.2 114.2C105.6 88 104.5 55.5 107 15.5Z"
+      fill="url(#pf-blade-r)"
+      stroke="#94A3B8"
+      stroke-opacity="0.45"
+      stroke-width="1.2"
+    />
+
+    <!-- PCB Traces on Left Blade -->
+    <path
+      d="M24 116V98L28.5 93.5V81M28.5 116V104L31.5 101V89"
+      stroke="#64748B"
+      stroke-opacity="0.65"
+      stroke-width="1.25"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <circle cx="28.5" cy="79.5" r="1.6" fill="#4F46E5" />
+    <circle cx="31.5" cy="87.5" r="1.4" fill="#06B6D4" />
+
+    <!-- PCB Traces on Right Blade -->
+    <path
+      d="M104 116V98L99.5 93.5V81M99.5 116V104L96.5 101V89"
+      stroke="#64748B"
+      stroke-opacity="0.65"
+      stroke-width="1.25"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <circle cx="99.5" cy="79.5" r="1.6" fill="#06B6D4" />
+    <circle cx="96.5" cy="87.5" r="1.4" fill="#4F46E5" />
+  </g>
+
+  <!-- BreadJS Official Smiling Loaf Medallion (Nestled cleanly between PS5 LED bars) -->
+  <g filter="url(#soft-shadow)">
+    <circle cx="512" cy="432" r="182" fill="#0F172A" stroke="url(#pf-tile-border)" stroke-width="7" />
+    <circle cx="512" cy="432" r="172" fill="url(#bread-medallion)" />
+
+    <g clip-path="url(#medallion-clip)">
+      <!-- Signature flat-icon diagonal drop shadow -->
+      <path
+        d="M390 542 L512 664 L720 572 L624 360 Z"
+        fill="#8E5F2F"
+        fill-opacity="0.34"
+      />
+
+      <!-- 3D Loaf Back & Right Extruded Crust -->
+      <path
+        d="M424 316
+           C456 306 524 305 568 311
+           C618 318 650 350 650 398
+           C650 416 643 430 632 440
+           L632 512
+           C632 536 614 551 588 551
+           L424 551
+           C396 551 380 532 380 506
+           L380 428
+           C368 416 362 400 362 382
+           C362 342 388 326 424 316 Z"
+        fill="url(#bread-side-top)"
+      />
+
+      <!-- Soft curved shadow crease under right overhang -->
+      <path
+        d="M562 436 C588 437 616 438 632 440 L632 472 L562 472 Z"
+        fill="url(#bread-overhang-fade)"
+      />
+
+      <!-- Subtle baked crust speckles on right side -->
+      <circle cx="606" cy="482" r="3.8" fill="#461A06" fill-opacity="0.42" />
+      <circle cx="590" cy="510" r="4.6" fill="#461A06" fill-opacity="0.38" />
+      <circle cx="614" cy="520" r="3.2" fill="#461A06" fill-opacity="0.36" />
+      <circle cx="598" cy="374" r="4.2" fill="#5D260B" fill-opacity="0.30" />
+
+      <!-- Front Loaf Crust Silhouette (broader gentle top dome matching BreadJS icon) -->
+      <path
+        d="M470 315
+           C526 315 578 332 578 392
+           C578 411 571 426 560 436
+           L560 512
+           C560 536 542 551 518 551
+           L422 551
+           C398 551 380 536 380 512
+           L380 436
+           C369 426 362 411 362 392
+           C362 332 414 315 470 315 Z"
+        fill="url(#bread-crust-front)"
+      />
+
+      <!-- Subtle top crust highlight -->
+      <path
+        d="M390 356 C408 328 442 322 472 322 C506 322 540 330 556 356"
+        stroke="#DF8C49"
+        stroke-opacity="0.50"
+        stroke-width="5"
+        stroke-linecap="round"
+        fill="none"
+      />
+
+      <!-- Outer Crumb Rim -->
+      <path
+        d="M470 332
+           C518 332 562 346 562 394
+           C562 409 555 421 545 430
+           L545 508
+           C545 524 532 535 515 535
+           L425 535
+           C408 535 395 524 395 508
+           L395 430
+           C385 421 378 409 378 394
+           C378 346 422 332 470 332 Z"
+        fill="url(#bread-crumb-rim)"
+      />
+
+      <!-- Soft Inner Creamy Slice Face -->
+      <path
+        d="M470 342
+           C513 342 552 354 552 396
+           C552 409 546 419 536 427
+           L536 504
+           C536 517 526 526 512 526
+           L428 526
+           C414 526 404 517 404 504
+           L404 427
+           C394 419 388 409 388 396
+           C388 354 427 342 470 342 Z"
+        fill="url(#bread-crumb-face)"
+      />
+
+      <!-- Rosy Cheeks -->
+      <ellipse cx="416" cy="434" rx="19" ry="12" fill="url(#bread-blush)" />
+      <ellipse cx="524" cy="434" rx="19" ry="12" fill="url(#bread-blush)" />
+
+      <!-- Iconic Cute Kawaii Eyes -->
+      <ellipse cx="428" cy="404" rx="17" ry="19" fill="#2E1A12" />
+      <ellipse cx="512" cy="404" rx="17" ry="19" fill="#2E1A12" />
+      <!-- Primary Eye Highlights -->
+      <circle cx="422" cy="396" r="6.2" fill="#FFFFFF" />
+      <circle cx="506" cy="396" r="6.2" fill="#FFFFFF" />
+      <!-- Secondary Tiny Sparkle -->
+      <circle cx="433" cy="410" r="2.4" fill="#FFFFFF" fill-opacity="0.72" />
+      <circle cx="517" cy="410" r="2.4" fill="#FFFFFF" fill-opacity="0.72" />
+
+      <!-- Happy Smile -->
+      <path
+        d="M450 426 C458 444 482 444 490 426"
+        stroke="#FFF7E2"
+        stroke-width="10"
+        stroke-linecap="round"
+        fill="none"
+        transform="translate(0 2.5)"
+      />
+      <path
+        d="M450 426 C458 444 482 444 490 426"
+        stroke="#2E1A12"
+        stroke-width="8.5"
+        stroke-linecap="round"
+        fill="none"
+      />
+    </g>
+  </g>
+
+  <!-- PSPackForge Official Unlocked Isometric Forge Cube (Crisply seated inside lower Console Core) -->
+  <g filter="url(#cube-shadow)" transform="translate(339 564) scale(2.7)">
+    <circle cx="64" cy="65" r="32" fill="#0B1222" stroke="url(#pf-tile-border)" stroke-width="2.4" stroke-opacity="0.78" />
+    <!-- Lower Body Left & Right Faces -->
+    <path d="M48 61.5L63.2 70V87.5L48 79V61.5Z" fill="url(#pf-cube-l)" />
+    <path d="M80 61.5L64.8 70V87.5L80 79V61.5Z" fill="url(#pf-cube-r)" />
+    <!-- Inner Unlocked Core Glow Seam -->
+    <path
+      d="M50.5 59.5L64 67.2L77.5 59.5"
+      stroke="#67E8F9"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <!-- Lifted / Unlocked Top Lid -->
+    <path d="M64 43L79.5 51.8L64 60.5L48.5 51.8L64 43Z" fill="url(#pf-cube-top)" />
+    <!-- Crisp Center Notch on Lid -->
+    <path d="M64 48L70.5 51.7L64 55.4L57.5 51.7L64 48Z" fill="#0F172A" fill-opacity="0.72" />
+  </g>
+</svg>

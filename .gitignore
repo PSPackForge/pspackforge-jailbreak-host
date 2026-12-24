@@ -1,0 +1,10 @@
+/target
+/src-tauri/target
+/src-tauri/gen
+/node_modules
+/dist
+**/*.rs.bk
+*.swp
+.DS_Store
+.env
+.env.*

@@ -1,0 +1,48 @@
+[workspace]
+members = [".", "src-tauri"]
+resolver = "2"
+
+[package]
+name = "pspackforge-jb-host"
+version = "0.1.0"
+description = "PSPackForge Jailbreak Host — Standalone clean-room Rust DNS + HTTP/HTTPS User's Guide host (Core library & headless CLI)"
+authors = ["Enyutech LLC (PSPackForge)", "David Rodriguez <david@enyutech.com>"]
+homepage = "https://pspackforge.com/jailbreak-host"
+repository = "https://github.com/PSPackForge/pspackforge-jailbreak-host"
+edition = "2021"
+rust-version = "1.88"
+license-file = "LICENSE"
+publish = false
+include = [
+    "src/**/*",
+    "build.rs",
+    "Cargo.toml",
+    "Cargo.lock",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "README.md",
+    "deny.toml",
+]
+
+[lib]
+name = "pspackforge_jb_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pspackforge-jb-host"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rcgen = "0.13"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "process", "signal", "fs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"

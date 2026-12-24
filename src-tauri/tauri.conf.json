@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PSPackForge Jailbreak Host",
+  "version": "0.1.0",
+  "identifier": "com.pspackforge.jbhost",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1425",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "PSPackForge Jailbreak Host · Enyutech LLC",
+        "width": 1140,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 640,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: asset: https://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:;"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": "all",
+    "publisher": "Enyutech LLC",
+    "copyright": "© 2026 PSPackForge · Enyutech LLC. All rights reserved.",
+    "licenseFile": "../LICENSE",
+    "resources": [
+      "../LICENSE",
+      "../NOTICE",
+      "../THIRD_PARTY_NOTICES.md"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENGQkQ4QTVDMENDOTc5OTQKUldTVWVja01YSXE5ei82b1RkNkkveWJrbUdaN0NlaUMwTTRZOXdjTVBUOC9pbmVxZEhJbzVkNmYK",
+      "endpoints": [
+        "https://pspackforge.com/updates/jb-host/latest.json"
+      ]
+    }
+  }
+}
