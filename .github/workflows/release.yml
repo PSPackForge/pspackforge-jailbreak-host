@@ -35,10 +35,7 @@ jobs:
             libwebkit2gtk-4.1-dev \
             libappindicator3-dev \
             librsvg2-dev \
-            patchelf \
-            clang-18 \
-            lld-18 \
-            unzip
+            patchelf
 
       - name: Install npm dependencies and build frontend
         run: npm ci && npm run build
