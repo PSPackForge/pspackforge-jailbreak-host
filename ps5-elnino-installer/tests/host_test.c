@@ -191,7 +191,9 @@ int main(void) {
   FILE *lf = fopen(log_path, "rb");
   assert(lf != NULL);
   char log_buf[1024] = {0};
-  (void)fread(log_buf, 1, sizeof(log_buf) - 1, lf);
+  size_t log_read = fread(log_buf, 1, sizeof(log_buf) - 1, lf);
+  assert(log_read > 0);
+  log_buf[log_read] = '\0';
   fclose(lf);
   assert(strstr(log_buf, "unit-test-marker-42") != NULL);
   assert(strstr(log_buf, "Cleared WebKit AppCache file") != NULL);
