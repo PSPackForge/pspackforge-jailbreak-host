@@ -671,12 +671,19 @@ static int connect_tcp(const char *host, uint16_t port) {
   addr.sin_family = AF_INET;
   addr.sin_port = htons(port);
   if (inet_pton(AF_INET, host, &addr.sin_addr) != 1) {
-    struct hostent *he = gethostbyname(host);
-    if (he == NULL || he->h_addr_list[0] == NULL) {
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *res = NULL;
+    if (getaddrinfo(host, NULL, &hints, &res) != 0 || res == NULL) {
       close(fd);
       return -1;
     }
-    memcpy(&addr.sin_addr, he->h_addr_list[0], sizeof(addr.sin_addr));
+    memcpy(&addr.sin_addr,
+           &((struct sockaddr_in *)res->ai_addr)->sin_addr,
+           sizeof(addr.sin_addr));
+    freeaddrinfo(res);
   }
 
   if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
