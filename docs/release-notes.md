@@ -16,7 +16,7 @@ All notable user-facing changes to **PSPackForge Jailbreak Host** are documented
 - **Active Console IP Priority:** Explicitly entered **Console IP** always takes precedence over auto-detected LAN DNS traffic (`detectedClientIp` is used only as a fallback when Console IP is blank).
 
 ### Fixed
-- **Payload Manager `v0.6.6` API Compatibility, Mirror Refresh & Legacy Repo Cleanup:** Updated upload (`mode=new`/`replace`), source registration (`/sources_list`, `/sources_set`), automatic legacy **Enyutech Curated Payloads** repo removal, automatic `POST /repository_refresh`, object-conflict `mode=replace&replace_slot=...` handling, `/list_payloads`, delete (`/manage:delete`), and Load at Boot config patching (`/set_config`) to match Payload Manager `v0.6.6`.
+- **Payload Manager `v0.6.6` API Compatibility, Mirror Refresh, Legacy Repo Cleanup & Complete `nanodns.ini` Config:** Updated upload (`mode=new`/`replace`), source registration (`/sources_list`, `/sources_set`), automatic legacy **Enyutech Curated Payloads** repo removal, automatic `POST /repository_refresh`, object-conflict `mode=replace&replace_slot=...` handling, `/list_payloads`, delete (`/manage:delete`), Load at Boot config patching (`/set_config`), and full default Sony-blocking `nanodns.ini` generation (`bind6=::` + 8 Sony `[overrides]` + 6 `[exceptions]`) whenever `nanodns.ini` is missing or lacks `[overrides]`.
 
 ## [0.1.0] — 2026-12-24
 
