@@ -562,8 +562,49 @@ pub async fn reboot_ps5_via_helper(host: &str, port: u16) -> Result<String, Stri
     Ok(format!("Sent reboot command to PS5 at {clean}:{port}."))
 }
 
-/// Ensures `bind6=::` is present in `nanodns.ini` for IPv6 Sony update leak protection.
+const DEFAULT_NANODNS_INI: &str = "\
+[general]
+log=/data/nanodns/nanodns.log
+debug=0
+quiet=0
+bind=127.0.0.1
+bind6=::
+
+[upstream]
+server=1.1.1.1
+server=8.8.8.8
+server=77.88.8.8
+timeout_ms=1500
+
+[overrides]
+*.playstation.com=0.0.0.0
+*.playstation.com.*=0.0.0.0
+playstation.com=0.0.0.0
+*.playstation.net=0.0.0.0
+*.playstation.net.*=0.0.0.0
+*.psndl.net=0.0.0.0
+playstation.net=0.0.0.0
+psndl.net=0.0.0.0
+
+[exceptions]
+feature.api.playstation.com
+*.stun.playstation.net
+stun.*.playstation.net
+ena.net.playstation.net
+post.net.playstation.net
+gst.prod.dl.playstation.net
+";
+
+/// Ensures `bind6=::` and full default Sony `[overrides]` are present in `nanodns.ini`
+/// so nanoDNS never boots with 0 block rules when pre-created on a fresh console.
 pub fn patch_nanodns_ini_bind6(existing: &str) -> String {
+    let has_overrides = existing
+        .lines()
+        .any(|l| l.trim().eq_ignore_ascii_case("[overrides]"));
+    if existing.trim().is_empty() || !has_overrides {
+        return DEFAULT_NANODNS_INI.to_string();
+    }
+
     let mut lines: Vec<String> = Vec::new();
     let mut replaced = false;
     for raw_line in existing.lines() {
@@ -582,7 +623,14 @@ pub fn patch_nanodns_ini_bind6(existing: &str) -> String {
         }
     }
     if !replaced {
-        lines.push("bind6=::".to_string());
+        if let Some(pos) = lines
+            .iter()
+            .position(|l| l.trim().eq_ignore_ascii_case("[general]"))
+        {
+            lines.insert(pos + 1, "bind6=::".to_string());
+        } else {
+            lines.insert(0, "bind6=::".to_string());
+        }
     }
     let mut out = lines.join("\n");
     out.push('\n');
@@ -733,10 +781,16 @@ mod tests {
 
     #[test]
     fn patches_nanodns_ini_bind6_idempotently() {
-        assert_eq!(patch_nanodns_ini_bind6(""), "bind6=::\n");
+        for input in ["", "bind6=::\n", "bind6=::1\n"] {
+            let out = patch_nanodns_ini_bind6(input);
+            assert!(out.contains("bind6=::\n"));
+            assert!(out.contains("[overrides]\n"));
+            assert!(out.contains("*.playstation.net=0.0.0.0\n"));
+            assert!(out.contains("*.playstation.com=0.0.0.0\n"));
+        }
         assert_eq!(
-            patch_nanodns_ini_bind6("bind=0.0.0.0\nbind6=::1\n"),
-            "bind=0.0.0.0\nbind6=::\n"
+            patch_nanodns_ini_bind6("[general]\nbind=127.0.0.1\nbind6=::1\n\n[overrides]\n*.playstation.net=0.0.0.0\n"),
+            "[general]\nbind=127.0.0.1\nbind6=::\n\n[overrides]\n*.playstation.net=0.0.0.0\n"
         );
     }
 
