@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the PSPackForge Jailbreak Host desktop window",
-  "windows": ["main"],
+  "windows": ["main", "jailbreak-log"],
   "permissions": [
     "core:default",
     "dialog:default",
