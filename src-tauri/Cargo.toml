@@ -1,6 +1,6 @@
 [package]
 name = "pspackforge-jb-host-app"
-version = "0.1.0"
+version = "0.2.0"
 description = "PSPackForge Jailbreak Host — Standalone Tauri v2 desktop application"
 authors = ["Enyutech LLC (PSPackForge)", "David Rodriguez <david@enyutech.com>"]
 homepage = "https://pspackforge.com/jailbreak-host"

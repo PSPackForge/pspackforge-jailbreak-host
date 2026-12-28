@@ -2,7 +2,7 @@
 
 All notable user-facing changes to **PSPackForge Jailbreak Host** are documented here.
 
-## [Unreleased]
+## [0.2.0] — 2026-12-27
 
 ### Added
 - **Zero-USB PS5 Provisioning (`WebKit Autoloader` & `ElNino`):** One-click post-jailbreak provisioning via Payload Manager (`:8084`) directly from the **PSPackForge Payloads Mirror** (`payloads.pspackforge.com`) with **Recommended** (`nexHEN` all-in-one HEN + automatic cleanup of superseded standalone `kstuff-ng`/`elfldr`/`klogsrv` ELFs, 3-second `!3000` boot delay, `PSPackForge-Helper`, `zftpd :2120`, `nanoDNS` with IPv6 `bind6=::` leak guard, `ps5-ddd-bypass`, `NP Fake Signin`, `ShadowMountPlus`, and `ps5-discord-ng` last), **Minimal / Core** (standalone `elfldr`, `zftpd`, `kstuff-ng` / `kstuff-ng-14xx` on ElNino + 3-second delay, `klogsrv`, `PSPackForge-Helper`, `ps5-sync-clock-auto`, `ps5-ddd-bypass`), and **Custom** profiles, plus **Check PS5** and remote **Restart PS5** (`:7773`).
@@ -16,7 +16,7 @@ All notable user-facing changes to **PSPackForge Jailbreak Host** are documented
 - **Active Console IP Priority:** Explicitly entered **Console IP** always takes precedence over auto-detected LAN DNS traffic (`detectedClientIp` is used only as a fallback when Console IP is blank).
 
 ### Fixed
-- **Payload Manager `v0.6.6` API Compatibility:** Updated upload (`mode=new`/`replace`), source registration (`/sources_list`, `/sources_set`), repository install (`/repository_install`), process/saved listing, delete (`/manage:delete`), and Load at Boot config patching (`/set_config`) to match Payload Manager `v0.6.6`.
+- **Payload Manager `v0.6.6` API Compatibility, Mirror Refresh & Legacy Repo Cleanup:** Updated upload (`mode=new`/`replace`), source registration (`/sources_list`, `/sources_set`), automatic legacy **Enyutech Curated Payloads** repo removal, automatic `POST /repository_refresh`, object-conflict `mode=replace&replace_slot=...` handling, `/list_payloads`, delete (`/manage:delete`), and Load at Boot config patching (`/set_config`) to match Payload Manager `v0.6.6`.
 
 ## [0.1.0] — 2026-12-24
 

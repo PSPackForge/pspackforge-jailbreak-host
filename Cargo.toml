@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "pspackforge-jb-host"
-version = "0.1.0"
+version = "0.2.0"
 description = "PSPackForge Jailbreak Host — Standalone clean-room Rust DNS + HTTP/HTTPS User's Guide host (Core library & headless CLI)"
 authors = ["Enyutech LLC (PSPackForge)", "David Rodriguez <david@enyutech.com>"]
 homepage = "https://pspackforge.com/jailbreak-host"
