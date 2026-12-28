@@ -10,7 +10,7 @@
  *   This payload bundles ZERO exploit code. It runtime-fetches the user's
  *   synced copy of ElNino by BreadJS, Ascend & GK1899
  *   (https://github.com/BreadJS/elnino, GPL-3.0) from PSPackForge Jailbreak
- *   Host over LAN, caches it into PS5 WebKit AppCache on 127.0.0.1:18183, and
+ *   Host over LAN, caches it into PS5 WebKit AppCache on 127.0.0.1:17773, and
  *   registers the offline Media-tab app tile (PSPF00014).
  */
 
@@ -24,7 +24,7 @@
 #define PSPF_ELNINO_INSTALLER_VERSION "0.2.0"
 #define PSPF_ELNINO_TITLE_ID "PSPF00014"
 #define PSPF_ELNINO_APP_TITLE "ElNino Offline"
-#define PSPF_ELNINO_LOOPBACK_PORT 18183
+#define PSPF_ELNINO_LOOPBACK_PORT 17773
 #define PSPF_ELNINO_FW_MIN 1400u
 #define PSPF_ELNINO_FW_MAX 1442u
 #define PSPF_ELNINO_HOST_SLOT_LEN 256

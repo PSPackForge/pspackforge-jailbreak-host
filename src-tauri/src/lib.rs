@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use pspackforge_jb_host::config::{default_data_dir, HostConfig, HostMode};
-use pspackforge_jb_host::host::{JailbreakHostManager, JailbreakHostStatus};
+use pspackforge_jb_host::host::{
+    JailbreakHostManager, JailbreakHostStatus, ProvisionPs5Options, ProvisionPs5Result,
+};
 use pspackforge_jb_host::{
     APP_NAME, APP_VERSION, BUILD_DATE, BUILD_HASH, COMPANY_URL, COPYRIGHT_NOTICE, HOMEPAGE_URL,
     LICENSE_SUMMARY,
@@ -65,6 +67,61 @@ async fn jb_sync_mode(
     mode: HostMode,
 ) -> Result<JailbreakHostStatus, String> {
     state.host.sync_mode(mode).await
+}
+
+#[tauri::command]
+async fn jb_clear_assets(
+    state: State<'_, AppState>,
+    mode: HostMode,
+) -> Result<JailbreakHostStatus, String> {
+    state.host.clear_synced_assets(mode).await
+}
+
+#[tauri::command]
+async fn jb_probe_ps5(
+    state: State<'_, AppState>,
+    host: Option<String>,
+    port: Option<u16>,
+) -> Result<JailbreakHostStatus, String> {
+    Ok(state.host.probe_ps5(host, port).await)
+}
+
+#[tauri::command]
+async fn jb_reboot_ps5(
+    state: State<'_, AppState>,
+    host: Option<String>,
+) -> Result<String, String> {
+    state.host.reboot_ps5(host).await
+}
+
+#[tauri::command]
+async fn jb_provision_ps5(
+    state: State<'_, AppState>,
+    options: ProvisionPs5Options,
+) -> Result<ProvisionPs5Result, String> {
+    state.host.provision_ps5(options).await
+}
+
+#[tauri::command]
+async fn jb_open_log_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("jailbreak-log") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "jailbreak-log",
+        tauri::WebviewUrl::App("index.html?window=jailbreak-log".into()),
+    )
+    .title("PSPackForge Jailbreak Host — Server Activity Log")
+    .inner_size(820.0, 520.0)
+    .min_inner_size(480.0, 320.0)
+    .resizable(true)
+    .build()
+    .map_err(|e| format!("Failed creating Server Activity Log window: {e}"))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -202,6 +259,11 @@ pub fn run() {
             jb_status,
             jb_set_config,
             jb_sync_mode,
+            jb_clear_assets,
+            jb_probe_ps5,
+            jb_reboot_ps5,
+            jb_provision_ps5,
+            jb_open_log_window,
             jb_start,
             jb_stop,
             jb_clear_logs,
@@ -214,12 +276,14 @@ pub fn run() {
             jb_send_webkitty_bin,
             jb_send_custom_payload,
         ])
-        .on_window_event(move |_window, event| {
-            if let tauri::WindowEvent::Destroyed = event {
-                let mgr = Arc::clone(&shutdown_host);
-                tauri::async_runtime::spawn(async move {
-                    let _ = mgr.stop().await;
-                });
+        .on_window_event(move |window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::Destroyed = event {
+                    let mgr = Arc::clone(&shutdown_host);
+                    tauri::async_runtime::spawn(async move {
+                        let _ = mgr.stop().await;
+                    });
+                }
             }
         })
         .setup(|app| {

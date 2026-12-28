@@ -10,7 +10,7 @@
  *   ElNino by BreadJS, Ascend & GK1899 (https://github.com/BreadJS/elnino, GPL-3.0).
  *   This installer bundles zero exploit code; it syncs the user's ElNino copy
  *   from PSPackForge Jailbreak Host, caches it via PS5 WebKit AppCache on
- *   127.0.0.1:18183 with a stable pointer landing page and completeness
+ *   127.0.0.1:17773 with a stable pointer landing page and completeness
  *   sentinel, and registers the offline Media-tab tile (PSPF00014).
  */
 
@@ -701,7 +701,7 @@ int main(void) {
       listen(srv, 16) != 0) {
     pf_elnino_logf("ERROR: bind/listen 127.0.0.1:%u failed (errno=%d)",
                    (unsigned int)manifest.loopback_port, errno);
-    notify_ps5("PSPackForge: Could not bind 127.0.0.1:18183 for offline caching.");
+    notify_ps5("PSPackForge: Could not bind 127.0.0.1:17773 for offline caching.");
     goto cleanup;
   }
 

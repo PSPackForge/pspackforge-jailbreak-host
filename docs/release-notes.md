@@ -2,6 +2,22 @@
 
 All notable user-facing changes to **PSPackForge Jailbreak Host** are documented here.
 
+## [0.2.0] — 2026-12-27
+
+### Added
+- **Zero-USB PS5 Provisioning (`WebKit Autoloader` & `ElNino`):** One-click post-jailbreak provisioning via Payload Manager (`:8084`) directly from the **PSPackForge Payloads Mirror** (`payloads.pspackforge.com`) with **Recommended** (`nexHEN` all-in-one HEN + automatic cleanup of superseded standalone `kstuff-ng`/`elfldr`/`klogsrv` ELFs, 3-second `!3000` boot delay, `PSPackForge-Helper`, `zftpd :2120`, `nanoDNS` with IPv6 `bind6=::` leak guard, `ps5-ddd-bypass`, `NP Fake Signin`, `ShadowMountPlus`, and `ps5-discord-ng` last), **Minimal / Core** (standalone `elfldr`, `zftpd`, `kstuff-ng` / `kstuff-ng-14xx` on ElNino + 3-second delay, `klogsrv`, `PSPackForge-Helper`, `ps5-sync-clock-auto`, `ps5-ddd-bypass`), and **Custom** profiles, plus **Check PS5** and remote **Restart PS5** (`:7773`).
+- **Protected Internet Access DNS:** Forwards non-Sony DNS lookups for LAN clients (`1.1.1.1`/`8.8.8.8` with TxID verification) while continuing to block all Sony update, telemetry, and PSN domains (`NXDOMAIN`), allowing Payload Manager mirrors and Homebrew Store to work online while connected to the host.
+- **Per-Host Local Sync Cache Cleanup (`Clear (X.X MB)`):** Free disk space by deleting locally synced upstream files for any host mode without leaving stale firmware labels behind.
+- **Collapsible & Pop-Out Server Activity Log:** Collapsed by default, auto-expands when starting the host, and opens in a dedicated resizable window (`Pop Out`) alongside one-click **Copy** and **Clear**.
+
+### Improved
+- **ElNino Offline Media-Tab App (`PSPF00014`) Out of Beta & Dedicated Port `17773`:** Moved the offline loopback server from `:18183` to dedicated port **`17773`** to eliminate port collisions with `ps5-websrv` and other loopback apps, and graduated the installer out of Beta.
+- **Dynamic Firmware Auto-Detection Across All Hosts:** Firmware support badges for **WebKit Autoloader**, **ElNino**, and **WebKitty** are parsed dynamically from synced upstream files with zero hardcoded firmware ranges shown when unsynced or cleared.
+- **Active Console IP Priority:** Explicitly entered **Console IP** always takes precedence over auto-detected LAN DNS traffic (`detectedClientIp` is used only as a fallback when Console IP is blank).
+
+### Fixed
+- **Payload Manager `v0.6.6` API Compatibility, Mirror Refresh & Legacy Repo Cleanup:** Updated upload (`mode=new`/`replace`), source registration (`/sources_list`, `/sources_set`), automatic legacy **Enyutech Curated Payloads** repo removal, automatic `POST /repository_refresh`, object-conflict `mode=replace&replace_slot=...` handling, `/list_payloads`, delete (`/manage:delete`), and Load at Boot config patching (`/set_config`) to match Payload Manager `v0.6.6`.
+
 ## [0.1.0] — 2026-12-24
 
 ### Added

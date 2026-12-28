@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 pub const ELNINO_TILE_TITLE_ID: &str = "PSPF00014";
 
 /// Dedicated loopback HTTP port used by `PSPackForge-ElNino-Installer.elf`
-/// while caching ElNino into PS5 WebKit AppCache (distinct from 18181/18182).
-pub const ELNINO_LOOPBACK_PORT: u16 = 18183;
+/// while caching ElNino into PS5 WebKit AppCache (distinct from 18181/18182/18183).
+pub const ELNINO_LOOPBACK_PORT: u16 = 17773;
 
 /// Supported PS5 firmware bounds encoded as `major * 100 + minor` (14.00–14.42).
 pub const ELNINO_FW_MIN: u16 = 1400;
@@ -243,7 +243,7 @@ pub fn build_complete_sentinel_json(version: &str, www_file_count: usize) -> Str
 
 /// Generates an HTML5 `CACHE MANIFEST` for offline WebKit caching.
 ///
-/// Layout (for `base_prefix = ""` on PS5 loopback `127.0.0.1:18183`, or
+/// Layout (for `base_prefix = ""` on PS5 loopback `127.0.0.1:17773`, or
 /// `base_prefix = "/offline"` on PC host):
 /// - `{base}/index.html`         — installer & progress page
 /// - `{base}/app/index.html`     — stable homescreen pointer landing page (`deeplinkUri`)
@@ -658,7 +658,7 @@ pub fn render_pointer_landing_html(
 }
 
 /// Clean-room PSPackForge HTML5 AppCache installer & progress UI served at
-/// `http://127.0.0.1:18183/` by `PSPackForge-ElNino-Installer.elf` (or at
+/// `http://127.0.0.1:17773/` by `PSPackForge-ElNino-Installer.elf` (or at
 /// `/offline/` on the PC host).
 ///
 /// Features:
@@ -1241,7 +1241,7 @@ const pmUrl = 'https://raw.githubusercontent.com/BreadJS/elnino/main/payloads/pl
 
         let bundle = build_offline_bundle_manifest(tmp.path(), "abc1234").unwrap();
         assert_eq!(bundle.title_id, "PSPF00014");
-        assert_eq!(bundle.loopback_port, 18183);
+        assert_eq!(bundle.loopback_port, 17773);
         assert_eq!(bundle.files.len(), 3);
         assert_eq!(
             detect_payload_manager_filename(&bundle.files).as_deref(),

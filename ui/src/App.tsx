@@ -8,8 +8,13 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUpCircle,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
@@ -24,8 +29,10 @@ import {
   Play,
   RefreshCw,
   Rocket,
+  RotateCw,
   Server,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Square,
   Sun,
@@ -35,13 +42,32 @@ import {
   X,
 } from "lucide-react";
 import * as api from "./api";
-import type { AppMeta, HostMode, JailbreakHostStatus } from "./api";
+import type {
+  AppMeta,
+  HostMode,
+  JailbreakHostStatus,
+  ProvisionPs5Options,
+  ProvisionPs5Result,
+} from "./api";
 import { BrandEmblem } from "./BrandEmblem";
 import { ChangelogModal } from "./ChangelogModal";
 import elNinoOfflineIconUrl from "./assets/elnino-offline-icon.svg";
 
 type SendMode = "elfldr" | "binloader" | "payload_manager";
 type ThemePreference = "system" | "light" | "dark";
+type ProvisionPreset = "recommended" | "minimal" | "custom";
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatFwRange(fws?: string[]): string {
+  if (!fws || fws.length === 0) return "";
+  if (fws.length === 1) return fws[0];
+  return `${fws[0]}–${fws[fws.length - 1]}`;
+}
 
 type UpdateState =
   | { kind: "idle" }
@@ -114,6 +140,30 @@ export function App() {
   const [showChangelog, setShowChangelog] = useState(false);
   const [changelogAuto, setChangelogAuto] = useState(false);
   const [updateState, setUpdateState] = useState<UpdateState>({ kind: "idle" });
+  const [logExpanded, setLogExpanded] = useState(false);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  const [showPorts, setShowPorts] = useState(false);
+  const [showCustomSender, setShowCustomSender] = useState(false);
+  const [provisionPreset, setProvisionPreset] = useState<ProvisionPreset>("recommended");
+  const [provisionResult, setProvisionResult] = useState<ProvisionPs5Result | null>(null);
+  const [customOpts, setCustomOpts] = useState({
+    addPspackforgeMirror: true,
+    installOfflineInstaller: true,
+    installNexhen: true,
+    installElfldr: false,
+    installKstuffNg: false,
+    installKlogsrv: false,
+    installZftpd: true,
+    installNanodns: true,
+    nanodnsIpv6Guard: true,
+    installHelper: true,
+    installSyncClock: false,
+    installDddBypass: true,
+    installNpFakeSignin: true,
+    installShadowmountplus: true,
+    installDiscordNg: true,
+    enableAutoloadAtBoot: true,
+  });
 
   const pendingUpdateRef = useRef<Update | null>(null);
   const logEndRef = useRef<HTMLDivElement | null>(null);
@@ -342,6 +392,8 @@ export function App() {
 
   const handleModeSwitch = (nextMode: HostMode) => {
     if (running || busy || nextMode === mode || !status) return;
+    setWizardStep(1);
+    setProvisionResult(null);
     if (nextMode === "webkitty") {
       setSendMode("binloader");
       setPayloadPort("9090");
@@ -363,6 +415,15 @@ export function App() {
     });
   };
 
+  const handleClearAssets = () => {
+    if (running || busy) return;
+    void runAction("clear_assets", async () => {
+      const updated = await api.clearAssets(mode);
+      setStatus(updated);
+      return `Cleared locally synced ${mode.toUpperCase()} files.`;
+    });
+  };
+
   const handleStartStop = () => {
     if (running) {
       void runAction("stop", async () => {
@@ -371,6 +432,7 @@ export function App() {
         return "Jailbreak host stopped.";
       });
     } else {
+      setLogExpanded(true);
       void runAction("start", async () => {
         const updated = await api.startHost({
           dnsPort: Number.parseInt(dnsPort, 10) || 53,
@@ -383,6 +445,85 @@ export function App() {
         return `Host listening on ${updated.lanIp} (DNS :${updated.dnsPort}, HTTP :${updated.httpPort}, HTTPS :${updated.httpsPort}).`;
       });
     }
+  };
+
+  const activeTargetIp = consoleIp.trim() || status?.detectedClientIp || "";
+
+  const persistConsoleIp = async (ip: string) => {
+    if (!status) return;
+    const trimmed = ip.trim();
+    if (trimmed === status.config.consoleIp) return;
+    try {
+      const updated = await api.setConfig({ ...status.config, consoleIp: trimmed });
+      setStatus(updated);
+    } catch {
+      // non-fatal
+    }
+  };
+
+  const handleProbePs5 = () => {
+    void runAction("probe", async () => {
+      if (consoleIp.trim()) await persistConsoleIp(consoleIp);
+      const updated = await api.probePs5(activeTargetIp || undefined, 8084);
+      setStatus(updated);
+      if (updated.payloadManagerOnline) {
+        return `Payload Manager (:8084) is online on ${activeTargetIp || updated.detectedClientIp || "PS5"}.`;
+      }
+      if (updated.preRebootHelperOnline) {
+        return `PSPackForge Helper (:7773) is online on ${activeTargetIp || updated.detectedClientIp || "PS5"}.`;
+      }
+      return `PS5 (${activeTargetIp || "no IP"}) not responding on :8084 yet. Launch the jailbreak app on your PS5 first.`;
+    });
+  };
+
+  const handleRebootPs5 = () => {
+    void runAction("reboot", async () => {
+      const msg = await api.rebootPs5(activeTargetIp || undefined);
+      return msg;
+    });
+  };
+
+  const handleProvisionPs5 = () => {
+    if (mode !== "autoloader" && mode !== "elnino") return;
+    if (!activeTargetIp) {
+      setToast({ ok: false, msg: "Enter your PS5 IP address (or connect your PS5 via DNS) first." });
+      return;
+    }
+    const isRecommended = provisionPreset === "recommended";
+    const isMinimal = provisionPreset === "minimal";
+    const installOffline = isRecommended || isMinimal ? true : customOpts.installOfflineInstaller;
+    const opts: ProvisionPs5Options = {
+      host: activeTargetIp,
+      port: 8084,
+      hostMode: mode,
+      preset: provisionPreset,
+      addPspackforgeMirror: isRecommended || isMinimal ? true : customOpts.addPspackforgeMirror,
+      installAutoloaderInstaller: mode === "autoloader" ? installOffline : false,
+      installElninoOfflineInstaller: mode === "elnino" ? installOffline : false,
+      installNexhen: isRecommended ? true : isMinimal ? false : customOpts.installNexhen,
+      installElfldr: isRecommended ? false : isMinimal ? true : customOpts.installElfldr,
+      installKstuffNg: isRecommended ? false : isMinimal ? true : customOpts.installKstuffNg,
+      installKlogsrv: isRecommended ? false : isMinimal ? true : customOpts.installKlogsrv,
+      installZftpd: isRecommended || isMinimal ? true : customOpts.installZftpd,
+      installNanodns: isRecommended ? true : isMinimal ? false : customOpts.installNanodns,
+      nanodnsIpv6Guard: isRecommended ? true : isMinimal ? false : customOpts.nanodnsIpv6Guard,
+      installHelper: isRecommended || isMinimal ? true : customOpts.installHelper,
+      installSyncClock: isRecommended ? false : isMinimal ? true : customOpts.installSyncClock,
+      installDddBypass: isRecommended || isMinimal ? true : customOpts.installDddBypass,
+      installNpFakeSignin: isRecommended ? true : isMinimal ? false : customOpts.installNpFakeSignin,
+      installShadowmountplus: isRecommended ? true : isMinimal ? false : customOpts.installShadowmountplus,
+      installDiscordNg: isRecommended ? true : isMinimal ? false : customOpts.installDiscordNg,
+      enableAutoloadAtBoot: isRecommended || isMinimal ? true : customOpts.enableAutoloadAtBoot,
+    };
+
+    setProvisionResult(null);
+    void runAction("provision", async () => {
+      if (consoleIp.trim()) await persistConsoleIp(consoleIp);
+      const res = await api.provisionPs5(opts);
+      setProvisionResult(res);
+      setWizardStep(3);
+      return `Provisioned ${res.host}: ${res.completedSteps.length} completed, ${res.warnings.length} warnings.`;
+    });
   };
 
   const handleCopyIp = async () => {
@@ -411,9 +552,13 @@ export function App() {
     setPayloadPort(next === "elfldr" ? "9021" : next === "binloader" ? "9090" : "8084");
   };
 
-  const canPush = !busy && consoleIp.trim().length > 0;
+  const canPush = !busy && activeTargetIp.length > 0;
   const parsedPayloadPort = Number.parseInt(payloadPort, 10) || (mode === "webkitty" ? 9090 : 9021);
   const ps4BinLoaderPort = mode === "webkitty" ? parsedPayloadPort : 9090;
+
+  const autoloaderFw = formatFwRange(status?.autoloaderSupportedFirmwares);
+  const elninoFw = formatFwRange(status?.elninoSupportedFirmwares);
+  const webkittyFw = formatFwRange(status?.webkittySupportedFirmwares);
 
   const modeCards: Array<{
     id: HostMode;
@@ -421,32 +566,39 @@ export function App() {
     fw: string;
     repo: string;
     files: number;
+    sizeBytes: number;
   }> = [
     {
       id: "autoloader",
       title: "WebKit Autoloader",
-      fw: "PS5 3.00–13.60",
+      fw: autoloaderFw ? `PS5 ${autoloaderFw}` : "PS5",
       repo: "itsPLK/ps5-webkit-autoloader",
       files: status?.wwwFileCount ?? 0,
+      sizeBytes: status?.autoloaderSizeBytes ?? 0,
     },
     {
       id: "elnino",
       title: "ElNino",
-      fw:
-        status && status.elninoSupportedFirmwares.length > 0
-          ? `PS5 ${status.elninoSupportedFirmwares.join(", ")}`
-          : "PS5 14.00–14.42+",
+      fw: elninoFw ? `PS5 ${elninoFw}` : "PS5",
       repo: "BreadJS/elnino",
       files: status?.elninoFileCount ?? 0,
+      sizeBytes: status?.elninoSizeBytes ?? 0,
     },
     {
       id: "webkitty",
       title: "WebKitty",
-      fw: "PS4 4.50–14.04",
+      fw: webkittyFw ? `PS4 ${webkittyFw}` : "PS4",
       repo: "ArabPixel/WebKitty",
       files: status?.webkittyFileCount ?? 0,
+      sizeBytes: status?.webkittySizeBytes ?? 0,
     },
   ];
+
+  const activeModeCard = modeCards.find((c) => c.id === mode) ?? modeCards[0];
+  const isPs5Wizard = mode === "autoloader" || mode === "elnino";
+  const pmOnline = Boolean(status?.payloadManagerOnline);
+  const preRebootHelperOnline = Boolean(status?.preRebootHelperOnline);
+  const installerServed = Boolean(status?.installerElfServed);
 
   return (
     <div className="flex h-screen flex-col bg-slate-100 text-slate-900 dark:bg-[#070B14] dark:text-slate-100">
@@ -699,8 +851,772 @@ export function App() {
             </div>
           </section>
 
-          {/* 2. Balanced 2-Column Workspace */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* 2. PS5 3-Step Guided Wizard (WebKit Autoloader & ElNino) OR PS4 WebKitty 2-Column Dashboard */}
+          {isPs5Wizard ? (
+            <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+              {/* Top Action Strip: Sync / Clear / Start-Stop */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold ${
+                      running
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        : "border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        running ? "animate-pulse bg-emerald-500" : "bg-slate-400"
+                      }`}
+                    />
+                    {running
+                      ? `Running on ${status?.lanIp || lanIp} (DNS :${status?.dnsPort ?? dnsPort}, HTTP :${status?.httpPort ?? httpPort}, HTTPS :${status?.httpsPort ?? httpsPort})`
+                      : "Server Stopped"}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Protected Internet Access
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={handleSync}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:border-cyan-500 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    {busy === "sync" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    Sync {mode === "elnino" ? "ElNino" : "Autoloader"}
+                  </button>
+
+                  {activeModeCard.files > 0 && (
+                    <button
+                      type="button"
+                      disabled={running || !!busy}
+                      onClick={handleClearAssets}
+                      title={
+                        running
+                          ? "Stop the Jailbreak Host before clearing synced files"
+                          : `Remove locally synced ${activeModeCard.title} files to free disk space`
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-rose-400 hover:text-rose-700 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-rose-500/60 dark:hover:text-rose-300"
+                    >
+                      {busy === "clear_assets" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      Clear
+                      {activeModeCard.sizeBytes > 0 && (
+                        <span className="font-mono text-[10px] opacity-80">
+                          ({formatBytes(activeModeCard.sizeBytes)})
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={handleStartStop}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold shadow-sm transition disabled:opacity-50 ${
+                      running
+                        ? "bg-rose-600 text-white hover:bg-rose-700"
+                        : "bg-[#0E7490] text-white hover:bg-[#155E75] dark:bg-[#06B6D4] dark:text-slate-950 dark:hover:bg-[#22D3EE]"
+                    }`}
+                  >
+                    {busy === "start" || busy === "stop" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : running ? (
+                      <Square className="h-3.5 w-3.5" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5" />
+                    )}
+                    {running ? "Stop Server" : "Start Server"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Stepper Header */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+                <div className="flex items-center gap-2 sm:gap-4">
+                  {(
+                    [
+                      [1, "Host"],
+                      [2, "Provision"],
+                      [3, "Done"],
+                    ] as const
+                  ).map(([stepNum, label], idx) => {
+                    const active = wizardStep === stepNum;
+                    const completed = wizardStep > stepNum;
+                    const clickable =
+                      stepNum === 1 ||
+                      (stepNum === 2 && (pmOnline || wizardStep >= 2)) ||
+                      (stepNum === 3 && Boolean(provisionResult));
+                    return (
+                      <div key={stepNum} className="flex items-center gap-2 sm:gap-4">
+                        <button
+                          type="button"
+                          disabled={!clickable}
+                          onClick={() => clickable && setWizardStep(stepNum)}
+                          className={`inline-flex items-center gap-2 text-xs font-semibold transition ${
+                            active
+                              ? "text-slate-900 dark:text-white"
+                              : completed
+                              ? "text-emerald-700 dark:text-emerald-400"
+                              : "text-slate-400 dark:text-slate-500"
+                          } ${clickable ? "cursor-pointer" : "cursor-default"}`}
+                        >
+                          <span
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
+                              active
+                                ? "bg-[#0E7490] text-white dark:bg-[#06B6D4] dark:text-slate-950"
+                                : completed
+                                ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                                : "border border-slate-300 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                            }`}
+                          >
+                            {completed ? <Check className="h-3.5 w-3.5" /> : stepNum}
+                          </span>
+                          <span>{label}</span>
+                        </button>
+                        {idx < 2 && (
+                          <div className="h-[1px] w-6 bg-slate-200 sm:w-10 dark:bg-slate-700" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <span
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+                    pmOnline
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-amber-600 dark:text-amber-400"
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      pmOnline ? "bg-emerald-500" : "animate-pulse bg-amber-400"
+                    }`}
+                  />
+                  {pmOnline ? "Payload Manager (:8084) Ready" : "Listening for PS5 (:8084)"}
+                </span>
+              </div>
+
+              {/* STEP 1: Connect Your PS5 */}
+              {wizardStep === 1 && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+                  <h2 className="font-wordmark text-base font-bold text-slate-900 dark:text-white">
+                    Connect Your PS5
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                    {activeModeCard.fw} · Blocks Sony updates while keeping Payload Manager mirrors
+                    online.
+                  </p>
+
+                  {/* Primary DNS Hero Card */}
+                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-[#0B1222]">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          PS5 Primary DNS
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-baseline gap-2.5">
+                          <span className="font-mono text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                            {lanIp.trim() || "192.168.1.10"}
+                          </span>
+                          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                            Secondary: 0.0.0.0
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyIp()}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          {copiedIp ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          Copy IP
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowPorts((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-600 transition hover:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        >
+                          <Sliders className="h-3 w-3" />
+                          Ports ({dnsPort}/{httpPort}/{httpsPort})
+                        </button>
+                      </div>
+                    </div>
+
+                    {showPorts && (
+                      <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-slate-200 pt-3 sm:grid-cols-4 dark:border-slate-800">
+                        <div>
+                          <label htmlFor="lan-ip" className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            PC LAN IP
+                          </label>
+                          <input
+                            id="lan-ip"
+                            value={lanIp}
+                            disabled={running}
+                            onChange={(e) => setLanIp(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs disabled:opacity-60 dark:border-slate-700 dark:bg-[#0A101E]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="dns-port" className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            DNS (UDP)
+                          </label>
+                          <input
+                            id="dns-port"
+                            value={dnsPort}
+                            disabled={running}
+                            onChange={(e) => setDnsPort(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs disabled:opacity-60 dark:border-slate-700 dark:bg-[#0A101E]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="http-port" className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            HTTP (TCP)
+                          </label>
+                          <input
+                            id="http-port"
+                            value={httpPort}
+                            disabled={running}
+                            onChange={(e) => setHttpPort(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs disabled:opacity-60 dark:border-slate-700 dark:bg-[#0A101E]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="https-port" className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            HTTPS (TCP)
+                          </label>
+                          <input
+                            id="https-port"
+                            value={httpsPort}
+                            disabled={running}
+                            onChange={(e) => setHttpsPort(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs disabled:opacity-60 dark:border-slate-700 dark:bg-[#0A101E]"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3 Clean Numbered Steps */}
+                  <ol className="mt-5 space-y-3 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                    <li className="flex items-start gap-3">
+                      <span
+                        className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                          running
+                            ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                            : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                        }`}
+                      >
+                        {running ? <Check className="h-3 w-3" /> : "1"}
+                      </span>
+                      <span>
+                        <strong className="text-slate-900 dark:text-white">
+                          Start the server &amp; set DNS.
+                        </strong>{" "}
+                        Click <strong>Sync</strong> and <strong>Start Server</strong> above, then
+                        set your PS5&apos;s Primary DNS to{" "}
+                        <code className="font-mono font-semibold text-[#0E7490] dark:text-cyan-400">
+                          {lanIp.trim() || "<PC LAN IP>"}
+                        </code>{" "}
+                        in <em>Settings → Network → Advanced Settings</em>.
+                      </span>
+                    </li>
+
+                    <li className="flex items-start gap-3">
+                      <span
+                        className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                          installerServed || pmOnline
+                            ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                            : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                        }`}
+                      >
+                        {installerServed || pmOnline ? <Check className="h-3 w-3" /> : "2"}
+                      </span>
+                      <span>
+                        <strong className="text-slate-900 dark:text-white">
+                          {mode === "elnino"
+                            ? "Run ElNino via User's Guide."
+                            : "Install & restart PS5."}
+                        </strong>{" "}
+                        {mode === "elnino"
+                          ? "Open Settings → User's Guide on your PS5 to run BreadJS/elnino and auto-start Payload Manager (:8084)."
+                          : "Open Settings → User's Guide on your PS5 to install WebKit Autoloader, then restart your console."}
+                      </span>
+                    </li>
+
+                    <li className="flex items-start gap-3">
+                      <span
+                        className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                          pmOnline
+                            ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                            : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                        }`}
+                      >
+                        {pmOnline ? <Check className="h-3 w-3" /> : "3"}
+                      </span>
+                      <span>
+                        <strong className="text-slate-900 dark:text-white">
+                          {mode === "elnino"
+                            ? "Wait for Payload Manager (:8084)."
+                            : "Launch WebKit Autoloader."}
+                        </strong>{" "}
+                        {mode === "elnino"
+                          ? "Continue unlocks automatically as soon as Payload Manager (:8084) comes online."
+                          : "After rebooting, open the WebKit Autoloader app on your PS5 homescreen. Continue unlocks automatically once Payload Manager (:8084) is online."}
+                      </span>
+                    </li>
+                  </ol>
+
+                  {/* Pre-Reboot Helper Restart Banner (if detected before reboot) */}
+                  {preRebootHelperOnline && !pmOnline && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-900 dark:text-emerald-200">
+                      <span>
+                        <strong>Initial install ready!</strong> PSPackForge Helper (:7773) is active
+                        — you can reboot your PS5 remotely right now.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!!busy || !activeTargetIp}
+                        onClick={handleRebootPs5}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-45"
+                      >
+                        {busy === "reboot" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RotateCw className="h-3.5 w-3.5" />
+                        )}
+                        Restart PS5
+                      </button>
+                    </div>
+                  )}
+
+                  {/* ElNino Offline AppCache URL callout when running */}
+                  {mode === "elnino" && running && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-500/25 bg-indigo-500/5 px-3.5 py-2.5 text-[11px] text-slate-700 dark:text-slate-300">
+                      <div className="flex items-center gap-2.5">
+                        <img
+                          src={elNinoOfflineIconUrl}
+                          alt="ElNino Offline"
+                          className="h-8 w-8 shrink-0 rounded-lg ring-1 ring-cyan-500/30"
+                        />
+                        <span>
+                          <strong>ElNino Offline (PSPF00014 · 127.0.0.1:17773)</strong> installs
+                          automatically in Step 2, or open{" "}
+                          <code className="font-mono">/offline/</code> directly.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const url = `http://${status?.lanIp || lanIp || "127.0.0.1"}:${status?.httpPort ?? 80}/offline/`;
+                          await navigator.clipboard.writeText(url);
+                          setCopiedOfflineUrl(true);
+                          setToast({ ok: true, msg: `Copied ElNino offline URL (${url}) to clipboard.` });
+                          setTimeout(() => setCopiedOfflineUrl(false), 1800);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/30 bg-white/80 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#3730A3] hover:bg-indigo-50 dark:bg-slate-900/70 dark:text-indigo-300"
+                      >
+                        {copiedOfflineUrl ? (
+                          <Check className="h-3 w-3 text-emerald-500" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedOfflineUrl ? "Copied /offline/" : "Copy /offline/ URL"}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Bottom Step 1 Footer: PS5 IP + Check PS5 + Continue */}
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label htmlFor="ps5-ip-step1" className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                        PS5 IP:
+                      </label>
+                      <input
+                        id="ps5-ip-step1"
+                        value={consoleIp}
+                        onChange={(e) => setConsoleIp(e.target.value)}
+                        onBlur={() => void persistConsoleIp(consoleIp)}
+                        placeholder={status?.detectedClientIp ? `Auto: ${status.detectedClientIp}` : "e.g. 192.168.0.144"}
+                        className="w-40 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-[#0A101E] dark:text-slate-100"
+                      />
+                      <button
+                        type="button"
+                        disabled={!!busy}
+                        onClick={handleProbePs5}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-cyan-500 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        {busy === "probe" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        Check PS5
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!pmOnline}
+                      onClick={() => setWizardStep(2)}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#155E75] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-[#06B6D4] dark:text-slate-950 dark:hover:bg-[#22D3EE]"
+                    >
+                      {pmOnline ? "Continue to Provision" : "Waiting for PS5..."}
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {/* STEP 2: Provision Payloads */}
+              {wizardStep === 2 && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-wordmark text-base font-bold text-slate-900 dark:text-white">
+                        Provision Your PS5
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                        Target:{" "}
+                        <code className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          {activeTargetIp || "Not set"}:8084
+                        </code>{" "}
+                        · Installs directly from{" "}
+                        <code className="font-mono">payloads.pspackforge.com</code> &amp; configures
+                        Load at Boot.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Preset Cards */}
+                  <div className="mt-4 grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                    {(
+                      [
+                        {
+                          id: "recommended" as const,
+                          title: "Recommended",
+                          badge: "nexHEN",
+                          desc: `PSPackForge Mirror, ${mode === "elnino" ? "ElNino Offline (PSPF00014)" : "WebKit Autoloader"}, nexHEN (auto-cleans standalone kstuff/elfldr/klogsrv) + 3s delay, Helper, zftpd, nanoDNS (IPv6 guard), ddd-bypass, NP Fake Signin, ShadowMountPlus, Discord-NG.`,
+                        },
+                        {
+                          id: "minimal" as const,
+                          title: "Minimal / Core",
+                          badge: mode === "elnino" ? "kstuff-14xx" : "kstuff-ng",
+                          desc: `PSPackForge Mirror, ${mode === "elnino" ? "ElNino Offline" : "WebKit Autoloader"}, elfldr, zftpd, ${mode === "elnino" ? "kstuff-ng-14xx" : "kstuff-ng"} + 3s delay, klogsrv, Helper, sync-clock-auto, ddd-bypass.`,
+                        },
+                        {
+                          id: "custom" as const,
+                          title: "Custom",
+                          badge: "Manual",
+                          desc: "Pick individual payloads, mirror registration, IPv6 leak guard, and Load at Boot order.",
+                        },
+                      ] as const
+                    ).map((p) => {
+                      const selected = provisionPreset === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          disabled={!!busy}
+                          onClick={() => setProvisionPreset(p.id)}
+                          className={`flex flex-col rounded-xl border p-3.5 text-left transition ${
+                            selected
+                              ? "border-[#0E7490] bg-cyan-50/75 dark:border-cyan-400 dark:bg-[#0D2334]"
+                              : "border-slate-200 bg-slate-50/60 hover:border-cyan-500/40 dark:border-slate-800 dark:bg-[#0B1222]"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white">
+                              {p.title}
+                            </span>
+                            <span className="rounded-md bg-[#0E7490]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0E7490] dark:bg-cyan-400/15 dark:text-cyan-300">
+                              {p.badge}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                            {p.desc}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Custom Checkboxes */}
+                  {provisionPreset === "custom" && (
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-[#0B1222]">
+                      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                        <Sliders className="h-3.5 w-3.5" />
+                        Custom Payload Selection
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-3">
+                        {(
+                          [
+                            ["addPspackforgeMirror", "PSPackForge Payloads Mirror"],
+                            [
+                              "installOfflineInstaller",
+                              mode === "elnino"
+                                ? "ElNino Offline (PSPF00014)"
+                                : "WebKit Autoloader ELF",
+                            ],
+                            ["installNexhen", "nexHEN (All-in-One HEN)"],
+                            ["installElfldr", "elfldr (:9021)"],
+                            [
+                              "installKstuffNg",
+                              mode === "elnino" ? "kstuff-ng-14xx" : "kstuff-ng",
+                            ],
+                            ["installKlogsrv", "klogsrv (:3232)"],
+                            ["installSyncClock", "PS5 Sync Clock (Auto)"],
+                            ["installZftpd", "zftpd (:2120)"],
+                            ["installNanodns", "nanoDNS"],
+                            ["nanodnsIpv6Guard", "nanoDNS IPv6 Guard (bind6=::)"],
+                            ["installHelper", "PSPackForge Helper (:7773)"],
+                            ["installDddBypass", "ps5-ddd-bypass"],
+                            ["installNpFakeSignin", "NP Fake Signin"],
+                            ["installShadowmountplus", "ShadowMountPlus"],
+                            ["installDiscordNg", "ps5-discord-ng (Last)"],
+                            ["enableAutoloadAtBoot", "Enable Load at Boot"],
+                          ] as const
+                        ).map(([key, label]) => {
+                          const supersededByNexhen =
+                            customOpts.installNexhen &&
+                            (key === "installElfldr" ||
+                              key === "installKstuffNg" ||
+                              key === "installKlogsrv" ||
+                              key === "installSyncClock");
+                          const disabled =
+                            supersededByNexhen ||
+                            (key === "nanodnsIpv6Guard" && !customOpts.installNanodns);
+                          return (
+                            <label
+                              key={key}
+                              className={`inline-flex items-center gap-2 ${
+                                disabled
+                                  ? "cursor-not-allowed opacity-45"
+                                  : "cursor-pointer text-slate-700 dark:text-slate-300"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={disabled}
+                                checked={Boolean(customOpts[key])}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setCustomOpts((prev) => {
+                                    if (key === "installNexhen" && checked) {
+                                      return {
+                                        ...prev,
+                                        installNexhen: true,
+                                        installElfldr: false,
+                                        installKstuffNg: false,
+                                        installKlogsrv: false,
+                                        installSyncClock: false,
+                                      };
+                                    }
+                                    return { ...prev, [key]: checked };
+                                  });
+                                }}
+                                className="h-3.5 w-3.5 rounded accent-[#0E7490] dark:accent-[#06B6D4]"
+                              />
+                              <span>{label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Optional Collapsible Custom Local Payload Sender */}
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomSender((v) => !v)}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                    >
+                      {showCustomSender ? (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      )}
+                      Send a custom local .elf / .bin via Payload Manager (:8084)
+                    </button>
+                    {showCustomSender && (
+                      <div className="mt-2 flex gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 dark:border-slate-700 dark:bg-[#0B1222]">
+                        <input
+                          value={customPath}
+                          onChange={(e) => setCustomPath(e.target.value)}
+                          placeholder="/path/to/payload.elf"
+                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-[#0A101E]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleBrowsePayload()}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                          Browse
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canPush || !customPath.trim()}
+                          onClick={() =>
+                            void runAction("custom", () =>
+                              api.sendCustomPayload(
+                                "payload_manager",
+                                activeTargetIp,
+                                8084,
+                                customPath.trim()
+                              )
+                            )
+                          }
+                          className="rounded-lg bg-[#0E7490] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#155E75] disabled:opacity-45 dark:bg-[#06B6D4] dark:text-slate-950"
+                        >
+                          Upload &amp; Run
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Step 2 Footer */}
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+                    <button
+                      type="button"
+                      disabled={!!busy}
+                      onClick={() => setWizardStep(1)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Back
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!!busy || !activeTargetIp}
+                      onClick={handleProvisionPs5}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#0E7490] px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#155E75] disabled:opacity-45 dark:bg-[#06B6D4] dark:text-slate-950 dark:hover:bg-[#22D3EE]"
+                    >
+                      {busy === "provision" ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Rocket className="h-3.5 w-3.5" />
+                      )}
+                      {busy === "provision" ? "Provisioning PS5..." : "Provision PS5"}
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {/* STEP 3: Done */}
+              {wizardStep === 3 && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 className="h-8 w-8" />
+                  </div>
+                  <h2 className="mt-3 font-wordmark text-lg font-bold text-slate-900 dark:text-white">
+                    Enjoy Your Jailbroken PS5
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                    Provisioned on{" "}
+                    <code className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                      {provisionResult?.host || activeTargetIp}
+                    </code>{" "}
+                    via Payload Manager (<code className="font-mono">:8084</code>).
+                  </p>
+
+                  {provisionResult && provisionResult.completedSteps.length > 0 && (
+                    <div className="mx-auto mt-4 max-w-2xl rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-left text-xs text-emerald-900 dark:text-emerald-200">
+                      <ul className="space-y-1.5">
+                        {provisionResult.completedSteps.map((step, i) => (
+                          <li key={i} className="flex items-start gap-2">
+                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <span>{step}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {provisionResult && provisionResult.warnings.length > 0 && (
+                    <div className="mx-auto mt-3 max-w-2xl rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-left text-xs text-amber-900 dark:text-amber-200">
+                      <ul className="list-disc space-y-1 pl-4">
+                        {provisionResult.warnings.map((w, i) => (
+                          <li key={i}>{w}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="mx-auto mt-4 max-w-2xl rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-xs text-slate-700 dark:border-slate-800 dark:bg-[#0B1222] dark:text-slate-300">
+                    <strong className="text-slate-900 dark:text-white">
+                      Final steps on your PS5:
+                    </strong>{" "}
+                    Set PS5 Primary DNS to{" "}
+                    <code className="rounded bg-slate-200 px-1.5 py-0.5 font-mono font-semibold text-slate-900 dark:bg-slate-800 dark:text-cyan-300">
+                      127.0.0.1
+                    </code>{" "}
+                    (Secondary <code className="font-mono">0.0.0.0</code>), then restart your PS5
+                    and launch{" "}
+                    <strong>
+                      {mode === "elnino" ? "ElNino Offline" : "WebKit Autoloader"}
+                    </strong>{" "}
+                    once so Payload Manager runs your new <strong>Load at Boot</strong> sequence
+                    cleanly.
+                  </div>
+
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    {(provisionResult?.helperOnline || preRebootHelperOnline) && (
+                      <button
+                        type="button"
+                        disabled={!!busy || !activeTargetIp}
+                        onClick={handleRebootPs5}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-45"
+                      >
+                        {busy === "reboot" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RotateCw className="h-3.5 w-3.5" />
+                        )}
+                        Restart PS5 Now
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setWizardStep(2)}
+                      className="rounded-xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      Provision Again
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWizardStep(1)}
+                      className="rounded-xl bg-[#0E7490] px-4 py-2 text-xs font-bold text-white hover:bg-[#155E75] dark:bg-[#06B6D4] dark:text-slate-950"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </section>
+              )}
+            </div>
+          ) : (
+            /* PS4 WebKitty 2-Column Dashboard */
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {/* LEFT: Network, Sync & Host Control */}
             <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
               <div>
@@ -739,8 +1655,9 @@ export function App() {
                   </div>
                 </div>
                 <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                  Strict offline-isolated DNS routes User&apos;s Guide requests to this PC and returns{" "}
-                  <code className="font-mono">NXDOMAIN</code> for Sony updates &amp; external hosts.
+                  Protected Internet Access DNS routes User&apos;s Guide requests to this PC, blocks
+                  Sony updates &amp; telemetry (<code className="font-mono">NXDOMAIN</code>), and
+                  forwards non-Sony LAN lookups so Payload Manager mirrors work online.
                 </p>
 
                 <div className="mt-3.5 space-y-3">
@@ -810,12 +1727,12 @@ export function App() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
                     <button
                       type="button"
                       disabled={!!busy}
                       onClick={handleStartStop}
-                      className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition disabled:opacity-50 ${
+                      className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition disabled:opacity-50 ${
                         running
                           ? "bg-rose-600 text-white hover:bg-rose-700"
                           : "bg-[#0E7490] text-white hover:bg-[#155E75] dark:bg-[#06B6D4] dark:text-slate-950 dark:hover:bg-[#22D3EE]"
@@ -835,15 +1752,41 @@ export function App() {
                       type="button"
                       disabled={!!busy}
                       onClick={handleSync}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#4338CA] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#3730A3] disabled:opacity-50 dark:bg-[#4F46E5] dark:hover:bg-[#6366F1]"
+                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#4338CA] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#3730A3] disabled:opacity-50 dark:bg-[#4F46E5] dark:hover:bg-[#6366F1]"
                     >
                       {busy === "sync" ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
                         <Download className="h-3.5 w-3.5" />
                       )}
-                      Sync {mode === "autoloader" ? "Autoloader" : mode === "elnino" ? "ElNino" : "WebKitty"}
+                      Sync WebKitty
                     </button>
+
+                    {activeModeCard.files > 0 && (
+                      <button
+                        type="button"
+                        disabled={running || !!busy}
+                        onClick={handleClearAssets}
+                        title={
+                          running
+                            ? "Stop the Jailbreak Host before clearing synced files"
+                            : `Remove locally synced ${activeModeCard.title} files to free disk space`
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:border-rose-400 hover:text-rose-700 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-rose-500/60 dark:hover:text-rose-300"
+                      >
+                        {busy === "clear_assets" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        Clear
+                        {activeModeCard.sizeBytes > 0 && (
+                          <span className="font-mono text-[10px] opacity-80">
+                            ({formatBytes(activeModeCard.sizeBytes)})
+                          </span>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -903,7 +1846,8 @@ export function App() {
                       id="console-ip"
                       value={consoleIp}
                       onChange={(e) => setConsoleIp(e.target.value)}
-                      placeholder="e.g. 192.168.1.50"
+                      onBlur={() => void persistConsoleIp(consoleIp)}
+                      placeholder={status?.detectedClientIp ? `Auto: ${status.detectedClientIp}` : "e.g. 192.168.1.50"}
                       className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-[#0A101E]"
                     />
                   </div>
@@ -965,7 +1909,7 @@ export function App() {
                           disabled={!canPush}
                           onClick={() =>
                             void runAction("ps4_helper", () =>
-                              api.sendPs4Helper(consoleIp.trim(), ps4BinLoaderPort)
+                              api.sendPs4Helper(activeTargetIp, ps4BinLoaderPort)
                             )
                           }
                           title="Fetch & push official PSPackForge-Helper-PS4.elf (:7773 + built-in yield-safe RPI :12800)"
@@ -986,7 +1930,7 @@ export function App() {
                             void runAction("essential_bundle", () =>
                               api.sendWebkittyBin(
                                 "essential_bundle",
-                                consoleIp.trim(),
+                                activeTargetIp,
                                 ps4BinLoaderPort
                               )
                             )
@@ -1009,7 +1953,7 @@ export function App() {
                             void runAction("disable_updates", () =>
                               api.sendWebkittyBin(
                                 "disable_updates",
-                                consoleIp.trim(),
+                                activeTargetIp,
                                 ps4BinLoaderPort
                               )
                             )
@@ -1024,7 +1968,7 @@ export function App() {
                           disabled={!canPush}
                           onClick={() =>
                             void runAction("ps4_websrv", () =>
-                              api.sendWebkittyBin("ps4_websrv", consoleIp.trim(), ps4BinLoaderPort)
+                              api.sendWebkittyBin("ps4_websrv", activeTargetIp, ps4BinLoaderPort)
                             )
                           }
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition hover:border-cyan-500 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
@@ -1032,93 +1976,14 @@ export function App() {
                           PS4-Websrv
                         </button>
                       </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          disabled={!canPush}
-                          onClick={() =>
-                            void runAction("ps5_helper", () =>
-                              api.sendPs5Helper(sendMode, consoleIp.trim(), parsedPayloadPort)
-                            )
-                          }
-                          title="Fetch & push official PSPackForge-Helper.elf (:7773) for PS5"
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0E7490] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#155E75] disabled:opacity-45 dark:bg-[#06B6D4] dark:text-slate-950 dark:hover:bg-[#22D3EE]"
-                        >
-                          {busy === "ps5_helper" ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Package className="h-3.5 w-3.5" />
-                          )}
-                          Push PS5 Helper (:7773)
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={!canPush}
-                          onClick={() =>
-                            void runAction("zftpd", () =>
-                              api.sendZftpd(sendMode, consoleIp.trim(), parsedPayloadPort)
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition hover:border-cyan-500 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
-                        >
-                          <Server className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
-                          Push zftpd (PS5)
-                        </button>
-
-                        {mode === "elnino" && (
-                          <button
-                            type="button"
-                            disabled={!canPush || !running || (status?.elninoFileCount ?? 0) === 0}
-                            onClick={() =>
-                              void runAction("elnino_installer", () =>
-                                api.sendElNinoInstaller(
-                                  sendMode,
-                                  consoleIp.trim(),
-                                  parsedPayloadPort
-                                )
-                              )
-                            }
-                            title={
-                              !running
-                                ? "Start the Jailbreak Host server first so the PS5 can fetch your synced BreadJS/elnino files over LAN"
-                                : "Push clean-room PSPackForge-ElNino-Installer.elf to cache BreadJS/elnino offline and install the Media-tab tile (PSPF00014)"
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#4338CA] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#3730A3] disabled:opacity-45 dark:bg-[#4F46E5] dark:hover:bg-[#6366F1]"
-                          >
-                            {busy === "elnino_installer" ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Download className="h-3.5 w-3.5" />
-                            )}
-                            Install ElNino Offline App
-                          </button>
-                        )}
-
-                        {mode === "autoloader" && (
-                          <button
-                            type="button"
-                            disabled={!canPush}
-                            onClick={() =>
-                              void runAction("installer", () =>
-                                api.sendInstaller(sendMode, consoleIp.trim(), parsedPayloadPort)
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition hover:border-cyan-500 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
-                          >
-                            WebKit Installer
-                          </button>
-                        )}
-                      </>
-                    )}
+                    ) : null}
 
                     <button
                       type="button"
                       disabled={!canPush}
                       onClick={() =>
                         void runAction("nanodns", () =>
-                          api.sendNanoDns(sendMode, consoleIp.trim(), parsedPayloadPort)
+                          api.sendNanoDns(sendMode, activeTargetIp, parsedPayloadPort)
                         )
                       }
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition hover:border-cyan-500 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
@@ -1128,77 +1993,14 @@ export function App() {
                     </button>
                   </div>
 
-                  {mode === "elnino" && (
-                    <div className="flex items-start gap-3 rounded-lg border border-indigo-500/25 bg-indigo-500/5 px-3 py-2.5 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
-                      <img
-                        src={elNinoOfflineIconUrl}
-                        alt="ElNino Offline by BreadJS & PSPackForge"
-                        className="mt-0.5 h-12 w-12 shrink-0 rounded-xl shadow-sm ring-1 ring-cyan-500/30"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <strong className="text-[#3730A3] dark:text-indigo-300">
-                          ElNino Offline App (PS5 Media Tab · Title PSPF00014)
-                        </strong>
-                        {running && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const url = `http://${status?.lanIp || lanIp || "127.0.0.1"}:${status?.httpPort ?? 80}/offline/`;
-                              await navigator.clipboard.writeText(url);
-                              setCopiedOfflineUrl(true);
-                              setToast({ ok: true, msg: `Copied ElNino offline URL (${url}) to clipboard.` });
-                              setTimeout(() => setCopiedOfflineUrl(false), 1800);
-                            }}
-                            className="inline-flex items-center gap-1 rounded border border-indigo-500/30 bg-white/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#3730A3] hover:bg-indigo-50 dark:bg-slate-900/70 dark:text-indigo-300 dark:hover:bg-slate-800"
-                            title="Copy direct browser-cacheable AppCache URL on this PC"
-                          >
-                            {copiedOfflineUrl ? (
-                              <Check className="h-3 w-3 text-emerald-500" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
-                            {copiedOfflineUrl ? "Copied /offline/" : "Copy /offline/ URL"}
-                          </button>
-                        )}
-                      </div>
-                      <p>
-                        Keep the Host running after your first ElNino User&apos;s Guide run, then
-                        click <strong>Install ElNino Offline App</strong>. PSPackForge&apos;s
-                        clean-room installer pulls your synced files over LAN, caches them on{" "}
-                        <code className="font-mono">127.0.0.1:18183</code>, stages local{" "}
-                        <code className="font-mono">payloads/*.elf</code> for offline{" "}
-                        <code className="font-mono">file:/</code> launch, and adds{" "}
-                        <strong>ElNino Offline</strong> to your PS5 <strong>Media</strong> tab.
-                        Reboot once, then launch completely offline.
-                      </p>
-                      <p className="text-[10.5px] text-slate-600 dark:text-slate-400">
-                        <strong>Attribution:</strong> Exploit chain by{" "}
-                        <button
-                          type="button"
-                          onClick={() => void openExternal("https://github.com/BreadJS/elnino")}
-                          className="font-semibold text-[#0E7490] hover:underline dark:text-cyan-400"
-                        >
-                          BreadJS/elnino
-                        </button>{" "}
-                        (BreadJS, Ascend &amp; GK1899 · GPL-3.0, runtime-fetched and never bundled).
-                        PSPackForge provides only the clean-room offline cacher &amp; Media-tab
-                        installer.
-                      </p>
-                      </div>
-                    </div>
-                  )}
-
-                  {mode === "webkitty" && (
-                    <p className="rounded-lg border border-cyan-500/25 bg-cyan-500/5 px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                      <strong className="text-[#0E7490] dark:text-cyan-300">
-                        PS4 Helper (:7773)
-                      </strong>{" "}
-                      includes a built-in <strong className="text-slate-800 dark:text-white">RPI (:12800)</strong>{" "}
-                      server for instant remote PKG installation and automatically yields/falls back
-                      to any existing RPI app or payload already running on <code className="font-mono">:12800</code>.
-                    </p>
-                  )}
+                  <p className="rounded-lg border border-cyan-500/25 bg-cyan-500/5 px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                    <strong className="text-[#0E7490] dark:text-cyan-300">
+                      PS4 Helper (:7773)
+                    </strong>{" "}
+                    includes a built-in <strong className="text-slate-800 dark:text-white">RPI (:12800)</strong>{" "}
+                    server for instant remote PKG installation and automatically yields/falls back
+                    to any existing RPI app or payload already running on <code className="font-mono">:12800</code>.
+                  </p>
                 </div>
               </div>
 
@@ -1230,7 +2032,7 @@ export function App() {
                       void runAction("custom", () =>
                         api.sendCustomPayload(
                           sendMode,
-                          consoleIp.trim(),
+                          activeTargetIp,
                           parsedPayloadPort,
                           customPath.trim()
                         )
@@ -1244,11 +2046,26 @@ export function App() {
               </div>
             </section>
           </div>
+          )}
 
-          {/* 3. Full-Width Obsidian Terminal Log */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
-            <div className="mb-2.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+          {/* 3. Collapsible Full-Width Obsidian Terminal Log */}
+          <section
+            className={`${
+              isPs5Wizard ? "mx-auto w-full max-w-4xl" : "w-full"
+            } rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setLogExpanded((v) => !v)}
+                aria-expanded={logExpanded}
+                className="flex items-center gap-2 text-left"
+              >
+                {logExpanded ? (
+                  <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                )}
                 <Terminal className="h-4 w-4 text-[#0E7490] dark:text-cyan-400" />
                 <h2 className="font-wordmark text-sm font-bold text-slate-900 dark:text-white">
                   Live Server &amp; DNS Activity
@@ -1256,7 +2073,7 @@ export function App() {
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-400">
                   {status?.logs.length ?? 0} events
                 </span>
-              </div>
+              </button>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1270,6 +2087,19 @@ export function App() {
                 >
                   <Copy className="h-3 w-3" />
                   Copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void api.openLogWindow().catch((err) => {
+                      setToast({ ok: false, msg: `Could not open log window: ${String(err)}` });
+                    });
+                  }}
+                  title="Open Server Activity Log in a dedicated resizable window"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Pop Out
                 </button>
                 <button
                   type="button"
@@ -1288,32 +2118,36 @@ export function App() {
               </div>
             </div>
 
-            <div className="h-44 overflow-y-auto rounded-xl border border-slate-800 bg-[#050810] p-3 font-mono text-xs leading-relaxed">
-              {!status?.logs.length ? (
-                <div className="text-slate-500">
-                  $ ready — sync an upstream exploit mode above and click Start Jailbreak Host.
-                </div>
-              ) : (
-                status.logs.map((line, i) => {
-                  const tone =
-                    line.includes("NXDOMAIN") || line.includes("BLOCK")
-                      ? "text-amber-400"
-                      : line.includes("ERR") || line.includes("Failed")
-                      ? "text-rose-400"
-                      : line.includes("DNS") || line.includes("HTTP")
-                      ? "text-sky-400"
-                      : line.includes("PS4 Helper") || line.includes("PS5 Helper")
-                      ? "text-emerald-400"
-                      : "text-slate-300";
-                  return (
-                    <div key={`${i}-${line.slice(0, 16)}`} className={tone}>
-                      {line}
-                    </div>
-                  );
-                })
-              )}
-              <div ref={logEndRef} />
-            </div>
+            {logExpanded && (
+              <div className="mt-2.5 h-44 overflow-y-auto rounded-xl border border-slate-800 bg-[#050810] p-3 font-mono text-xs leading-relaxed">
+                {!status?.logs.length ? (
+                  <div className="text-slate-500">
+                    $ ready — sync an upstream exploit mode above and click Start Jailbreak Host.
+                  </div>
+                ) : (
+                  status.logs.map((line, i) => {
+                    const tone =
+                      line.includes("NXDOMAIN") || line.includes("BLOCK")
+                        ? "text-amber-400"
+                        : line.includes("ERR") || line.includes("Failed")
+                        ? "text-rose-400"
+                        : line.includes("DNS") || line.includes("HTTP")
+                        ? "text-sky-400"
+                        : line.includes("PS4 Helper") ||
+                          line.includes("PS5 Helper") ||
+                          line.includes("[Provision]")
+                        ? "text-emerald-400"
+                        : "text-slate-300";
+                    return (
+                      <div key={`${i}-${line.slice(0, 16)}`} className={tone}>
+                        {line}
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={logEndRef} />
+              </div>
+            )}
           </section>
         </div>
       </main>
