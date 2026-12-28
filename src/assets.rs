@@ -117,6 +117,125 @@ pub fn extract_webkitty_zipball_assets(zip_bytes: &[u8], dest_dir: &Path) -> Res
     Ok(res.file_count)
 }
 
+/// Parses supported PS5 firmware bounds (`[min, max]`, e.g. `["3.00", "13.60"]`)
+/// from `itsPLK/ps5-webkit-autoloader`'s `frontend/pointer/index.html` runtime gate
+/// (`fw < X.XX || fw > Y.YY`) with fallback to its `README.md`.
+pub fn parse_autoloader_firmware_range(
+    pointer_html: Option<&str>,
+    readme_text: Option<&str>,
+) -> Vec<String> {
+    let parse_fw = |s: &str| -> Option<String> {
+        let token: String = s
+            .trim()
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        let (maj_s, min_s) = token.split_once('.')?;
+        if min_s.len() != 2 || !min_s.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let maj = maj_s.parse::<u16>().ok()?;
+        let min = min_s.parse::<u16>().ok()?;
+        if !(1..=30).contains(&maj) || min > 99 {
+            return None;
+        }
+        Some(format!("{maj}.{min:02}"))
+    };
+
+    if let Some(html) = pointer_html {
+        if let Some(lt_idx) = html.find("fw <") {
+            let after_lt = &html[lt_idx + 4..];
+            if let Some(min_fw) = parse_fw(after_lt) {
+                if let Some(gt_idx) = after_lt.find("fw >") {
+                    if let Some(max_fw) = parse_fw(&after_lt[gt_idx + 4..]) {
+                        return vec![min_fw, max_fw];
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(readme) = readme_text {
+        for line in readme.lines() {
+            if line.to_ascii_lowercase().contains("supports firmwares") {
+                let normalized = line
+                    .replace("&ndash;", "-")
+                    .replace("&mdash;", "-")
+                    .replace('–', "-")
+                    .replace('—', "-")
+                    .replace("<b>", " ")
+                    .replace("</b>", " ");
+                for word in normalized.split_whitespace() {
+                    if let Some((a, b)) = word.split_once('-') {
+                        if let (Some(min_fw), Some(max_fw)) = (parse_fw(a), parse_fw(b)) {
+                            return vec![min_fw, max_fw];
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Vec::new()
+}
+
+/// Parses supported PS4 firmware versions from a synced `ArabPixel/WebKitty`
+/// directory (`includes/js/firmware.js` `min:`/`max:` bounds and `index.html`
+/// `<option value="X.YY">` entries), returning a sorted, deduplicated list.
+pub fn parse_webkitty_supported_firmwares(webkitty_dir: &Path) -> Vec<String> {
+    let mut found: Vec<(u16, String)> = Vec::new();
+    let mut push_fw = |token: &str| {
+        let trimmed = token.trim();
+        let Some((maj_s, min_s)) = trimmed.split_once('.') else {
+            return;
+        };
+        if min_s.len() != 2 || !min_s.chars().all(|c| c.is_ascii_digit()) {
+            return;
+        }
+        let Ok(maj) = maj_s.parse::<u16>() else {
+            return;
+        };
+        let Ok(min) = min_s.parse::<u16>() else {
+            return;
+        };
+        if !(4..=20).contains(&maj) || min > 99 {
+            return;
+        }
+        let code = maj * 100 + min;
+        let formatted = format!("{maj}.{min:02}");
+        if !found.iter().any(|(c, _)| *c == code) {
+            found.push((code, formatted));
+        }
+    };
+
+    if let Ok(fw_js) = fs::read_to_string(webkitty_dir.join("includes/js/firmware.js")) {
+        for line in fw_js.lines() {
+            let trimmed = line.trim();
+            for key in ["min:", "max:"] {
+                if let Some(rest) = trimmed.strip_prefix(key) {
+                    let num: String = rest
+                        .trim()
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit() || *c == '.')
+                        .collect();
+                    push_fw(&num);
+                }
+            }
+        }
+    }
+
+    if let Ok(index_html) = fs::read_to_string(webkitty_dir.join("index.html")) {
+        for part in index_html.split("<option value=\"").skip(1) {
+            if let Some((val, _)) = part.split_once('"') {
+                push_fw(val);
+            }
+        }
+    }
+
+    found.sort_by_key(|(code, _)| *code);
+    found.into_iter().map(|(_, s)| s).collect()
+}
+
 fn extract_github_zipball_with_filter(
     zip_bytes: &[u8],
     dest_dir: &Path,

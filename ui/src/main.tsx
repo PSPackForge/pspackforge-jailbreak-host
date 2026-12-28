@@ -14,9 +14,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import { App } from "./App";
+import { LogWindow } from "./LogWindow";
+
+const params = new URLSearchParams(window.location.search);
+const isLogWindow = params.get("window") === "jailbreak-log";
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
+  <StrictMode>{isLogWindow ? <LogWindow /> : <App />}</StrictMode>
 );

@@ -12,22 +12,69 @@ export interface HostConfig {
   autoPushZftpd: boolean;
 }
 
+export interface ProvisionPs5Options {
+  host?: string;
+  port?: number;
+  hostMode?: "autoloader" | "elnino";
+  preset?: "recommended" | "minimal" | "custom";
+  addPspackforgeMirror: boolean;
+  installAutoloaderInstaller: boolean;
+  installElninoOfflineInstaller?: boolean;
+  installNexhen?: boolean;
+  installElfldr: boolean;
+  installKstuffNg: boolean;
+  installKlogsrv: boolean;
+  installZftpd: boolean;
+  installNanodns: boolean;
+  nanodnsIpv6Guard: boolean;
+  installHelper: boolean;
+  installSyncClock: boolean;
+  installDddBypass: boolean;
+  installNpFakeSignin: boolean;
+  installShadowmountplus: boolean;
+  installDiscordNg: boolean;
+  enableAutoloadAtBoot: boolean;
+}
+
+export interface ProvisionPs5Result {
+  host: string;
+  completedSteps: string[];
+  warnings: string[];
+  autoloadList: string[];
+  helperOnline: boolean;
+}
+
 export interface JailbreakHostStatus {
   running: boolean;
   lanIp: string;
+  detectedClientIp?: string | null;
+  installerElfServed?: boolean;
+  preRebootHelperOnline?: boolean;
+  payloadManagerOnline?: boolean;
   dnsPort: number;
   httpPort: number;
   httpsPort: number;
-  wwwDir: string;
-  wwwFileCount: number;
   version: string | null;
-  elninoDir: string;
-  elninoFileCount: number;
+  assetsReady?: boolean;
+  wwwFileCount: number;
+  installerElfPath?: string | null;
+  syncedAt?: string | null;
+  autoloaderSupportedFirmwares?: string[];
+  error?: string | null;
   elninoVersion: string | null;
+  elninoReady?: boolean;
+  elninoFileCount: number;
+  elninoSyncedAt?: string | null;
   elninoSupportedFirmwares: string[];
-  webkittyDir: string;
-  webkittyFileCount: number;
+  elninoWipFirmwares?: string[];
   webkittyVersion: string | null;
+  webkittyReady?: boolean;
+  webkittyFileCount: number;
+  webkittySyncedAt?: string | null;
+  webkittySupportedFirmwares?: string[];
+  autoloaderSizeBytes?: number;
+  elninoSizeBytes?: number;
+  webkittySizeBytes?: number;
   config: HostConfig;
   logs: string[];
 }
@@ -53,6 +100,15 @@ export const setConfig = (config: HostConfig) =>
   invoke<JailbreakHostStatus>("jb_set_config", { config });
 export const syncMode = (mode: HostMode) =>
   invoke<JailbreakHostStatus>("jb_sync_mode", { mode });
+export const clearAssets = (mode: HostMode) =>
+  invoke<JailbreakHostStatus>("jb_clear_assets", { mode });
+export const probePs5 = (host?: string, port?: number) =>
+  invoke<JailbreakHostStatus>("jb_probe_ps5", { host: host ?? null, port: port ?? null });
+export const rebootPs5 = (host?: string) =>
+  invoke<string>("jb_reboot_ps5", { host: host ?? null });
+export const provisionPs5 = (options: ProvisionPs5Options) =>
+  invoke<ProvisionPs5Result>("jb_provision_ps5", { options });
+export const openLogWindow = () => invoke<void>("jb_open_log_window");
 export const startHost = (params: {
   dnsPort: number;
   httpPort: number;

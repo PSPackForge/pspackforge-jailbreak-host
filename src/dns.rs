@@ -1,7 +1,43 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Enyutech LLC (PSPackForge). Author: David Rodriguez.
 
-use std::net::{Ipv4Addr, UdpSocket as StdUdpSocket};
+use std::net::{IpAddr, Ipv4Addr, UdpSocket as StdUdpSocket};
+use std::time::Duration;
+use tokio::net::UdpSocket;
+
+pub fn is_lan_peer(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local()
+        }
+    }
+}
+
+/// Forwards a non-Sony DNS query to public resolvers (`1.1.1.1`, fallback `8.8.8.8`),
+/// verifying the 2-byte Transaction ID before returning the reply.
+pub async fn forward_dns_query(query: &[u8]) -> Option<Vec<u8>> {
+    if query.len() < 12 {
+        return None;
+    }
+    for upstream in ["1.1.1.1:53", "8.8.8.8:53"] {
+        let Ok(sock) = UdpSocket::bind("0.0.0.0:0").await else {
+            continue;
+        };
+        if sock.send_to(query, upstream).await.is_err() {
+            continue;
+        }
+        let mut resp = [0u8; 1500];
+        if let Ok(Ok((n, _))) =
+            tokio::time::timeout(Duration::from_secs(2), sock.recv_from(&mut resp)).await
+        {
+            if n >= 12 && resp[0..2] == query[0..2] {
+                return Some(resp[..n].to_vec());
+            }
+        }
+    }
+    None
+}
 
 pub fn detect_lan_ipv4() -> Ipv4Addr {
     if let Ok(sock) = StdUdpSocket::bind("0.0.0.0:0") {

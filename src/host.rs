@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Enyutech LLC (PSPackForge). Author: David Rodriguez.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,11 +17,13 @@ use tokio_rustls::TlsAcceptor;
 
 use crate::assets::{
     extract_elnino_zipball_assets, extract_embedded_zip_from_host_script,
-    extract_webkitty_zipball_assets,
+    extract_webkitty_zipball_assets, parse_autoloader_firmware_range,
+    parse_webkitty_supported_firmwares,
 };
 use crate::config::{HostConfig, HostMode};
 use crate::dns::{
-    build_dns_reply, detect_lan_ipv4, is_allowed_guide_domain, is_blocked_sony_domain,
+    build_dns_reply, detect_lan_ipv4, forward_dns_query, is_allowed_guide_domain,
+    is_blocked_sony_domain, is_lan_peer,
 };
 use crate::elnino_offline::{
     build_appcache_manifest, build_complete_sentinel_json, build_offline_bundle_manifest,
@@ -49,6 +52,11 @@ const NANODNS_RELEASES_LATEST_URL: &str =
     "https://api.github.com/repos/drakmor/nanoDNS/releases/latest";
 const PS5_PAYLOAD_REPO_JSON_URL: &str =
     "https://raw.githubusercontent.com/PSPackForge/ps5-payload-repo/main/payloads.json";
+const PSPACKFORGE_PAYLOADS_MIRROR_URL: &str = "https://payloads.pspackforge.com/payloads.json";
+const OFFICIAL_PAYLOADS_MIRROR_URL: &str =
+    "https://itsplk.github.io/ps5-payloads-mirror/payloads_v2.json";
+const ELFLDR_FALLBACK_URL: &str =
+    "https://github.com/PSPackForge/ps5-payload-repo/releases/download/payloads-mirror/elfldr_v0.28.elf";
 const PS4_NANODNS_FALLBACK_URL: &str =
     "https://github.com/PSPackForge/ps5-payload-repo/releases/download/payloads-mirror/nanodns-ps4_0.4.elf";
 const PS4_HELPER_LATEST_URL: &str =
@@ -63,9 +71,60 @@ const MAX_LOG_LINES: usize = 300;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProvisionPs5Options {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub host_mode: Option<String>,
+    #[serde(default)]
+    pub preset: Option<String>,
+    pub add_pspackforge_mirror: bool,
+    pub install_autoloader_installer: bool,
+    #[serde(default)]
+    pub install_elnino_offline_installer: bool,
+    #[serde(default)]
+    pub install_nexhen: bool,
+    pub install_elfldr: bool,
+    #[serde(default)]
+    pub install_kstuff_ng: bool,
+    #[serde(default)]
+    pub install_klogsrv: bool,
+    pub install_zftpd: bool,
+    pub install_nanodns: bool,
+    pub nanodns_ipv6_guard: bool,
+    pub install_helper: bool,
+    #[serde(default)]
+    pub install_sync_clock: bool,
+    #[serde(default)]
+    pub install_ddd_bypass: bool,
+    #[serde(default)]
+    pub install_np_fake_signin: bool,
+    #[serde(default)]
+    pub install_shadowmountplus: bool,
+    #[serde(default)]
+    pub install_discord_ng: bool,
+    pub enable_autoload_at_boot: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProvisionPs5Result {
+    pub host: String,
+    pub completed_steps: Vec<String>,
+    pub warnings: Vec<String>,
+    pub autoload_list: Vec<String>,
+    pub helper_online: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JailbreakHostStatus {
     pub running: bool,
     pub lan_ip: String,
+    pub detected_client_ip: Option<String>,
+    pub installer_elf_served: bool,
+    pub pre_reboot_helper_online: bool,
+    pub payload_manager_online: bool,
     pub dns_port: u16,
     pub http_port: u16,
     pub https_port: u16,
@@ -74,6 +133,7 @@ pub struct JailbreakHostStatus {
     pub www_file_count: usize,
     pub installer_elf_path: Option<String>,
     pub synced_at: Option<String>,
+    pub autoloader_supported_firmwares: Vec<String>,
     pub error: Option<String>,
     pub logs: Vec<String>,
     pub elnino_version: Option<String>,
@@ -86,6 +146,10 @@ pub struct JailbreakHostStatus {
     pub webkitty_ready: bool,
     pub webkitty_file_count: usize,
     pub webkitty_synced_at: Option<String>,
+    pub webkitty_supported_firmwares: Vec<String>,
+    pub autoloader_size_bytes: u64,
+    pub elnino_size_bytes: u64,
+    pub webkitty_size_bytes: u64,
     pub config: HostConfig,
 }
 
@@ -96,6 +160,8 @@ struct AutoloaderManifest {
     synced_at: String,
     installer_elf_path: Option<String>,
     www_file_count: usize,
+    #[serde(default)]
+    supported_firmwares: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,6 +183,10 @@ pub struct JailbreakHostManager {
     http_port: Mutex<u16>,
     https_port: Mutex<u16>,
     advertise_ip: Mutex<String>,
+    detected_client_ip: Mutex<Option<String>>,
+    installer_elf_served: Arc<AtomicBool>,
+    pre_reboot_helper_online: Arc<AtomicBool>,
+    payload_manager_online: Arc<AtomicBool>,
     last_error: Mutex<Option<String>>,
     logs: Mutex<VecDeque<String>>,
     shutdown_tx: Mutex<Option<watch::Sender<bool>>>,
@@ -140,6 +210,10 @@ impl JailbreakHostManager {
             http_port: Mutex::new(80),
             https_port: Mutex::new(443),
             advertise_ip: Mutex::new(detect_lan_ipv4().to_string()),
+            detected_client_ip: Mutex::new(None),
+            installer_elf_served: Arc::new(AtomicBool::new(false)),
+            pre_reboot_helper_online: Arc::new(AtomicBool::new(false)),
+            payload_manager_online: Arc::new(AtomicBool::new(false)),
             last_error: Mutex::new(None),
             logs: Mutex::new(VecDeque::with_capacity(MAX_LOG_LINES)),
             shutdown_tx: Mutex::new(None),
@@ -207,6 +281,46 @@ impl JailbreakHostManager {
         Ok(self.status().await)
     }
 
+    async fn record_client_ip(&self, ip: IpAddr) {
+        if ip.is_loopback() {
+            return;
+        }
+        if let IpAddr::V4(v4) = ip {
+            if v4.is_unspecified() {
+                return;
+            }
+            let ip_str = v4.to_string();
+            let advertise = self.advertise_ip.lock().await.clone();
+            if ip_str == advertise {
+                return;
+            }
+            let mut guard = self.detected_client_ip.lock().await;
+            if guard.as_deref() != Some(ip_str.as_str()) {
+                *guard = Some(ip_str.clone());
+                drop(guard);
+                self.push_log(format!("[Host] Detected console LAN IP: {ip_str}"))
+                    .await;
+            }
+        }
+    }
+
+    async fn resolve_target_ip(&self) -> Option<String> {
+        let cfg_ip = self.config.read().await.console_ip.trim().to_string();
+        if !cfg_ip.is_empty() && cfg_ip != "192.168.1.185" {
+            return Some(cfg_ip);
+        }
+        if let Some(detected) = self.detected_client_ip.lock().await.clone() {
+            if !detected.trim().is_empty() {
+                return Some(detected);
+            }
+        }
+        if !cfg_ip.is_empty() {
+            Some(cfg_ip)
+        } else {
+            None
+        }
+    }
+
     pub async fn status(&self) -> JailbreakHostStatus {
         let config = self.config.read().await.clone();
 
@@ -215,6 +329,15 @@ impl JailbreakHostManager {
             .and_then(|s| serde_json::from_str::<AutoloaderManifest>(&s).ok());
         let www_exists = self.www_dir().join("index.html").is_file();
         let www_file_count = manifest.as_ref().map(|m| m.www_file_count).unwrap_or(0);
+        let autoloader_ready = www_exists && www_file_count > 0;
+        let autoloader_supported_firmwares = if autoloader_ready {
+            manifest
+                .as_ref()
+                .map(|m| m.supported_firmwares.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let installer_elf_path = manifest
             .as_ref()
             .and_then(|m| m.installer_elf_path.clone())
@@ -226,14 +349,22 @@ impl JailbreakHostManager {
         let elnino_exists = self.elnino_dir().join("index.html").is_file();
         let elnino_file_count = elnino_manifest.as_ref().map(|m| m.file_count).unwrap_or(0);
         let elnino_ready = elnino_exists && elnino_file_count > 0;
-        let elnino_supported_firmwares = elnino_manifest
-            .as_ref()
-            .map(|m| m.supported_firmwares.clone())
-            .unwrap_or_default();
-        let elnino_wip_firmwares = elnino_manifest
-            .as_ref()
-            .map(|m| m.wip_firmwares.clone())
-            .unwrap_or_default();
+        let elnino_supported_firmwares = if elnino_ready {
+            elnino_manifest
+                .as_ref()
+                .map(|m| m.supported_firmwares.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let elnino_wip_firmwares = if elnino_ready {
+            elnino_manifest
+                .as_ref()
+                .map(|m| m.wip_firmwares.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
 
         let webkitty_manifest = fs::read_to_string(self.webkitty_manifest_path())
             .ok()
@@ -244,16 +375,49 @@ impl JailbreakHostManager {
             .map(|m| m.file_count)
             .unwrap_or(0);
         let webkitty_ready = webkitty_exists && webkitty_file_count > 0;
+        let webkitty_supported_firmwares = if webkitty_ready {
+            webkitty_manifest
+                .as_ref()
+                .map(|m| m.supported_firmwares.clone())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| parse_webkitty_supported_firmwares(&self.webkitty_dir()))
+        } else {
+            Vec::new()
+        };
 
         let mode_ready = match config.host_mode {
             HostMode::Elnino => elnino_ready,
             HostMode::Webkitty => webkitty_ready,
-            HostMode::Autoloader => www_exists && www_file_count > 0,
+            HostMode::Autoloader => autoloader_ready,
         };
+
+        let autoloader_size_bytes = dir_size_bytes(&self.www_dir())
+            + self
+                .data_dir
+                .read_dir()
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| e.ok())
+                .filter(|e| {
+                    let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+                    name.starts_with("webkit-autoloader-installer") && name.ends_with(".elf")
+                })
+                .filter_map(|e| e.metadata().ok().map(|m| m.len()))
+                .sum::<u64>();
+        let elnino_size_bytes = dir_size_bytes(&self.elnino_dir())
+            + fs::metadata(self.data_dir.join("PSPackForge-ElNino-Installer.elf"))
+                .map(|m| m.len())
+                .unwrap_or(0);
+        let webkitty_size_bytes = dir_size_bytes(&self.webkitty_dir());
 
         JailbreakHostStatus {
             running: *self.running.lock().await,
             lan_ip: self.advertise_ip.lock().await.clone(),
+            detected_client_ip: self.detected_client_ip.lock().await.clone(),
+            installer_elf_served: self.installer_elf_served.load(Ordering::SeqCst),
+            pre_reboot_helper_online: self.pre_reboot_helper_online.load(Ordering::SeqCst),
+            payload_manager_online: self.payload_manager_online.load(Ordering::SeqCst),
             dns_port: *self.dns_port.lock().await,
             http_port: *self.http_port.lock().await,
             https_port: *self.https_port.lock().await,
@@ -262,6 +426,7 @@ impl JailbreakHostManager {
             www_file_count,
             installer_elf_path,
             synced_at: manifest.map(|m| m.synced_at),
+            autoloader_supported_firmwares,
             error: self.last_error.lock().await.clone(),
             logs: self.logs.lock().await.iter().cloned().collect(),
             elnino_version: elnino_manifest.as_ref().map(|m| m.version.clone()),
@@ -274,6 +439,10 @@ impl JailbreakHostManager {
             webkitty_ready,
             webkitty_file_count,
             webkitty_synced_at: webkitty_manifest.map(|m| m.synced_at),
+            webkitty_supported_firmwares,
+            autoloader_size_bytes,
+            elnino_size_bytes,
+            webkitty_size_bytes,
             config,
         }
     }
@@ -386,11 +555,39 @@ impl JailbreakHostManager {
             installer_path_str = Some(dest.to_string_lossy().to_string());
         }
 
+        let pointer_text = match client
+            .get("https://raw.githubusercontent.com/itsPLK/ps5-webkit-autoloader/main/frontend/pointer/index.html")
+            .send()
+            .await
+            .ok()
+            .filter(|r| r.status().is_success())
+        {
+            Some(r) => r.text().await.ok(),
+            None => None,
+        };
+        let readme_text = if pointer_text.is_none() {
+            match client
+                .get("https://raw.githubusercontent.com/itsPLK/ps5-webkit-autoloader/main/README.md")
+                .send()
+                .await
+                .ok()
+                .filter(|r| r.status().is_success())
+            {
+                Some(r) => r.text().await.ok(),
+                None => None,
+            }
+        } else {
+            None
+        };
+        let autoloader_fws =
+            parse_autoloader_firmware_range(pointer_text.as_deref(), readme_text.as_deref());
+
         let manifest = AutoloaderManifest {
             version: version.clone(),
             synced_at: chrono::Utc::now().to_rfc3339(),
             installer_elf_path: installer_path_str,
             www_file_count: extracted_count,
+            supported_firmwares: autoloader_fws,
         };
         let manifest_json = serde_json::to_string_pretty(&manifest)
             .map_err(|e| format!("Failed serializing manifest: {e}"))?;
@@ -534,11 +731,12 @@ impl JailbreakHostManager {
             .map_err(|e| format!("Failed creating webkitty dir: {e}"))?;
 
         let extracted_count = extract_webkitty_zipball_assets(&zip_bytes, &webkitty_dir)?;
+        let supported_firmwares = parse_webkitty_supported_firmwares(&webkitty_dir);
         let manifest = RepoBundleManifest {
             version: version.clone(),
             synced_at: chrono::Utc::now().to_rfc3339(),
             file_count: extracted_count,
-            supported_firmwares: Vec::new(),
+            supported_firmwares,
             wip_firmwares: Vec::new(),
         };
         let manifest_json = serde_json::to_string_pretty(&manifest)
@@ -549,6 +747,89 @@ impl JailbreakHostManager {
         *self.last_error.lock().await = None;
         self.push_log(format!(
             "WebKitty sync complete: {version} ready ({extracted_count} files)."
+        ))
+        .await;
+        Ok(self.status().await)
+    }
+
+    /// Removes locally synced upstream files, manifests, and cached installer ELFs
+    /// for a specific host mode to reclaim disk space. Refuses while running in that mode.
+    pub async fn clear_synced_assets(&self, mode: HostMode) -> Result<JailbreakHostStatus, String> {
+        let is_running = *self.running.lock().await;
+        let active_mode = self.config.read().await.host_mode;
+        if is_running && active_mode == mode {
+            return Err(
+                "Stop the Jailbreak server before clearing local assets for the active host."
+                    .to_string(),
+            );
+        }
+
+        let mut freed_bytes = 0u64;
+        let label = match mode {
+            HostMode::Elnino => {
+                let dir = self.elnino_dir();
+                freed_bytes += dir_size_bytes(&dir);
+                if dir.exists() {
+                    fs::remove_dir_all(&dir)
+                        .map_err(|e| format!("Failed removing ElNino directory: {e}"))?;
+                }
+                let manifest = self.elnino_manifest_path();
+                if manifest.exists() {
+                    freed_bytes += fs::metadata(&manifest).map(|m| m.len()).unwrap_or(0);
+                    let _ = fs::remove_file(&manifest);
+                }
+                let installer = self.data_dir.join("PSPackForge-ElNino-Installer.elf");
+                if installer.exists() {
+                    freed_bytes += fs::metadata(&installer).map(|m| m.len()).unwrap_or(0);
+                    let _ = fs::remove_file(&installer);
+                }
+                "ElNino"
+            }
+            HostMode::Webkitty => {
+                let dir = self.webkitty_dir();
+                freed_bytes += dir_size_bytes(&dir);
+                if dir.exists() {
+                    fs::remove_dir_all(&dir)
+                        .map_err(|e| format!("Failed removing WebKitty directory: {e}"))?;
+                }
+                let manifest = self.webkitty_manifest_path();
+                if manifest.exists() {
+                    freed_bytes += fs::metadata(&manifest).map(|m| m.len()).unwrap_or(0);
+                    let _ = fs::remove_file(&manifest);
+                }
+                "WebKitty"
+            }
+            HostMode::Autoloader => {
+                let dir = self.www_dir();
+                freed_bytes += dir_size_bytes(&dir);
+                if dir.exists() {
+                    fs::remove_dir_all(&dir)
+                        .map_err(|e| format!("Failed removing WebKit Autoloader directory: {e}"))?;
+                }
+                let manifest = self.manifest_path();
+                if manifest.exists() {
+                    freed_bytes += fs::metadata(&manifest).map(|m| m.len()).unwrap_or(0);
+                    let _ = fs::remove_file(&manifest);
+                }
+                if let Ok(rd) = fs::read_dir(&self.data_dir) {
+                    for entry in rd.flatten() {
+                        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                        if name.starts_with("webkit-autoloader-installer") && name.ends_with(".elf")
+                        {
+                            freed_bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+                            let _ = fs::remove_file(entry.path());
+                        }
+                    }
+                }
+                self.installer_elf_served.store(false, Ordering::SeqCst);
+                self.pre_reboot_helper_online.store(false, Ordering::SeqCst);
+                "WebKit Autoloader"
+            }
+        };
+
+        let mb = (freed_bytes as f64) / (1024.0 * 1024.0);
+        self.push_log(format!(
+            "[Host] Cleared local {label} synced assets (freed {mb:.2} MB)."
         ))
         .await;
         Ok(self.status().await)
@@ -696,13 +977,112 @@ impl JailbreakHostManager {
         *self.advertise_ip.lock().await = lan_ip_str.clone();
         *self.last_error.lock().await = None;
         *self.running.lock().await = true;
+        self.installer_elf_served.store(false, Ordering::SeqCst);
+        self.pre_reboot_helper_online.store(false, Ordering::SeqCst);
+        self.payload_manager_online.store(false, Ordering::SeqCst);
 
         self.push_log(format!(
             "Jailbreak server started (DNS :{dns_port}, HTTP :{http_port}, HTTPS :{https_port}) advertising {lan_ip_str}"
         ))
         .await;
 
-        // DNS task
+        let active_mode = self.config.read().await.host_mode;
+        if matches!(active_mode, HostMode::Autoloader | HostMode::Elnino) {
+            let mgr_watch = Arc::clone(self);
+            let mut rx_watch = rx.clone();
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(Duration::from_secs(2));
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    tokio::select! {
+                        _ = rx_watch.changed() => {
+                            if *rx_watch.borrow() {
+                                break;
+                            }
+                        }
+                        _ = tick.tick() => {
+                            let Some(target_ip) = mgr_watch.resolve_target_ip().await else {
+                                mgr_watch.payload_manager_online.store(false, Ordering::SeqCst);
+                                mgr_watch.pre_reboot_helper_online.store(false, Ordering::SeqCst);
+                                continue;
+                            };
+                            let pld_up = payloads::is_payload_manager_ready(&target_ip, 8084).await;
+                            let was_up = mgr_watch.payload_manager_online.swap(pld_up, Ordering::SeqCst);
+                            if pld_up && !was_up {
+                                mgr_watch.pre_reboot_helper_online.store(false, Ordering::SeqCst);
+                                mgr_watch.push_log(format!(
+                                    "[Host] Payload Manager (:8084) detected on {target_ip} — ready for Step 2 provisioning."
+                                )).await;
+                            } else if !pld_up
+                                && active_mode == HostMode::Autoloader
+                                && mgr_watch.installer_elf_served.load(Ordering::SeqCst)
+                            {
+                                let helper_up = payloads::is_helper_health_ready(&target_ip, 7773).await;
+                                let was_helper = mgr_watch.pre_reboot_helper_online.swap(helper_up, Ordering::SeqCst);
+                                if helper_up && !was_helper {
+                                    mgr_watch.push_log(format!(
+                                        "[Host] PSPackForge Helper (:7773) online on {target_ip} — ready to restart PS5."
+                                    )).await;
+                                }
+                            }
+                        }
+                        _ = mgr_watch.elnino_elfldr_notify.notified(), if active_mode == HostMode::Elnino => {
+                            let cfg_now = mgr_watch.config.read().await.clone();
+                            if !cfg_now.auto_push_payload_manager {
+                                continue;
+                            }
+                            let Some(target_ip) = mgr_watch.resolve_target_ip().await else {
+                                continue;
+                            };
+                            let pldmgr_path = fs::read_dir(mgr_watch.elnino_dir().join("payloads"))
+                                .ok()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|e| e.ok().map(|x| x.path()))
+                                .find(|p| {
+                                    p.file_name()
+                                        .and_then(|n| n.to_str())
+                                        .map(|n| n.to_ascii_lowercase().starts_with("pldmgr") && n.ends_with(".elf"))
+                                        .unwrap_or(false)
+                                });
+                            let Some(pldmgr_path) = pldmgr_path else { continue; };
+                            let elfldr_addr = format!("{target_ip}:9021");
+                            let mut elfldr_ready = false;
+                            for _ in 0..20 {
+                                if *rx_watch.borrow() {
+                                    return;
+                                }
+                                tokio::time::sleep(Duration::from_secs(1)).await;
+                                if payloads::is_payload_manager_ready(&target_ip, 8084).await {
+                                    mgr_watch.payload_manager_online.store(true, Ordering::SeqCst);
+                                    elfldr_ready = false;
+                                    break;
+                                }
+                                if tokio::time::timeout(
+                                    Duration::from_millis(600),
+                                    tokio::net::TcpStream::connect(&elfldr_addr),
+                                ).await.is_ok_and(|r| r.is_ok()) {
+                                    elfldr_ready = true;
+                                    break;
+                                }
+                            }
+                            if elfldr_ready {
+                                tokio::time::sleep(Duration::from_millis(750)).await;
+                                if let Ok(bytes) = payloads::send_raw_elf(&target_ip, 9021, &pldmgr_path).await {
+                                    let fname = pldmgr_path.file_name().and_then(|n| n.to_str()).unwrap_or("pldmgr.elf");
+                                    mgr_watch.push_log(format!(
+                                        "[ElNino] Auto-pushed {fname} ({bytes} bytes) to {elfldr_addr}."
+                                    )).await;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // DNS task (Sony blocked with NXDOMAIN; non-Sony forwarded safely for LAN peers)
+        let dns_sock = Arc::new(dns_sock);
         let mgr_dns = Arc::clone(self);
         let mut rx_dns = rx.clone();
         tokio::spawn(async move {
@@ -712,14 +1092,38 @@ impl JailbreakHostManager {
                     _ = rx_dns.changed() => break,
                     res = dns_sock.recv_from(&mut buf) => {
                         let Ok((len, peer)) = res else { continue; };
-                        if let Some((qname, qtype, reply)) = build_dns_reply(&buf[..len], lan_ip) {
-                            let _ = dns_sock.send_to(&reply, peer).await;
-                            if is_allowed_guide_domain(&qname) && qtype == 1 {
-                                mgr_dns.push_log(format!("[DNS] {qname} -> {lan_ip}")).await;
+                        mgr_dns.record_client_ip(peer.ip()).await;
+                        let query_bytes = buf[..len].to_vec();
+                        if let Some((qname, qtype, reply)) = build_dns_reply(&query_bytes, lan_ip) {
+                            if is_allowed_guide_domain(&qname) {
+                                let _ = dns_sock.send_to(&reply, peer).await;
+                                if qtype == 1 {
+                                    mgr_dns.push_log(format!("[DNS] {qname} -> {lan_ip}")).await;
+                                }
                             } else if is_blocked_sony_domain(&qname) {
+                                let _ = dns_sock.send_to(&reply, peer).await;
                                 mgr_dns.push_log(format!("[DNS] BLOCKED (Sony) {qname}")).await;
-                            } else if qtype == 1 {
-                                mgr_dns.push_log(format!("[DNS] BLOCKED (Offline) {qname}")).await;
+                            } else if !is_lan_peer(peer.ip()) {
+                                let _ = dns_sock.send_to(&reply, peer).await;
+                            } else {
+                                let sock_fwd = Arc::clone(&dns_sock);
+                                let mgr_fwd = Arc::clone(&mgr_dns);
+                                tokio::spawn(async move {
+                                    match forward_dns_query(&query_bytes).await {
+                                        Some(upstream_reply) => {
+                                            let _ = sock_fwd.send_to(&upstream_reply, peer).await;
+                                            if qtype == 1 {
+                                                mgr_fwd.push_log(format!("[DNS] FORWARDED {qname}")).await;
+                                            }
+                                        }
+                                        None => {
+                                            let _ = sock_fwd.send_to(&reply, peer).await;
+                                            if qtype == 1 {
+                                                mgr_fwd.push_log(format!("[DNS] OFFLINE {qname}")).await;
+                                            }
+                                        }
+                                    }
+                                });
                             }
                         }
                     }
@@ -736,7 +1140,8 @@ impl JailbreakHostManager {
                 tokio::select! {
                     _ = rx_http.changed() => break,
                     res = http_listener.accept() => {
-                        let Ok((stream, _peer)) = res else { continue; };
+                        let Ok((stream, peer)) = res else { continue; };
+                        mgr_http.record_client_ip(peer.ip()).await;
                         let root = www_http.clone();
                         let mgr = Arc::clone(&mgr_http);
                         tokio::spawn(async move {
@@ -756,7 +1161,8 @@ impl JailbreakHostManager {
                 tokio::select! {
                     _ = rx_https.changed() => break,
                     res = https_listener.accept() => {
-                        let Ok((stream, _peer)) = res else { continue; };
+                        let Ok((stream, peer)) = res else { continue; };
+                        mgr_https.record_client_ip(peer.ip()).await;
                         let acceptor = tls_acceptor.clone();
                         let root = www_https.clone();
                         let mgr = Arc::clone(&mgr_https);
@@ -782,8 +1188,595 @@ impl JailbreakHostManager {
             disable_macos_pfctl_redirect().await;
         }
         *self.running.lock().await = false;
+        self.installer_elf_served.store(false, Ordering::SeqCst);
+        self.pre_reboot_helper_online.store(false, Ordering::SeqCst);
+        self.payload_manager_online.store(false, Ordering::SeqCst);
         self.push_log("Jailbreak server stopped.".to_string()).await;
         self.status().await
+    }
+
+    pub async fn probe_ps5(&self, host: Option<String>, port: Option<u16>) -> JailbreakHostStatus {
+        let target = host
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or(self.resolve_target_ip().await);
+        let pm_port = port.filter(|&p| p > 0).unwrap_or(8084);
+        if let Some(ip) = target {
+            let pld_up = payloads::is_payload_manager_ready(&ip, pm_port).await;
+            self.payload_manager_online.store(pld_up, Ordering::SeqCst);
+            if pld_up {
+                self.pre_reboot_helper_online.store(false, Ordering::SeqCst);
+                self.push_log(format!(
+                    "[Host] Payload Manager (:{pm_port}) online on {ip} — ready for Step 2."
+                ))
+                .await;
+            } else {
+                let helper_up = payloads::is_helper_health_ready(&ip, 7773).await;
+                self.pre_reboot_helper_online.store(helper_up, Ordering::SeqCst);
+            }
+        }
+        self.status().await
+    }
+
+    pub async fn reboot_ps5(&self, host: Option<String>) -> Result<String, String> {
+        let target = host
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or(self.resolve_target_ip().await)
+            .ok_or_else(|| "PS5 IP address is not set.".to_string())?;
+        let msg = payloads::reboot_ps5_via_helper(&target, 7773).await?;
+        self.push_log(format!("[Host] {msg}")).await;
+        Ok(msg)
+    }
+
+    async fn fetch_mirror_filenames(&self) -> HashMap<String, String> {
+        let mut map = HashMap::new();
+        let Ok(client) = reqwest::Client::builder()
+            .user_agent(APP_USER_AGENT)
+            .timeout(Duration::from_secs(10))
+            .build()
+        else {
+            return map;
+        };
+        if let Ok(resp) = client.get(PSPACKFORGE_PAYLOADS_MIRROR_URL).send().await {
+            if let Ok(json) = resp.json::<serde_json::Value>().await {
+                if let Some(items) = json.get("payloads").and_then(|v| v.as_array()) {
+                    for item in items {
+                        if let (Some(id), Some(fname)) = (
+                            item.get("id").and_then(|v| v.as_str()),
+                            item.get("filename").and_then(|v| v.as_str()),
+                        ) {
+                            map.insert(id.to_string(), fname.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        map
+    }
+
+    async fn wait_for_tcp_port(host: &str, port: u16, max_secs: u64) -> bool {
+        let addr = format!("{host}:{port}");
+        for _ in 0..max_secs.max(1) {
+            if tokio::time::timeout(
+                Duration::from_millis(600),
+                tokio::net::TcpStream::connect(&addr),
+            )
+            .await
+            .is_ok_and(|r| r.is_ok())
+            {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        false
+    }
+
+    pub async fn provision_ps5(
+        &self,
+        opts: ProvisionPs5Options,
+    ) -> Result<ProvisionPs5Result, String> {
+        let target_ip = opts
+            .host
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or(self.resolve_target_ip().await)
+            .ok_or_else(|| {
+                "PS5 IP address is not set yet. Connect your PS5 to the Jailbreak Host or enter its IP."
+                    .to_string()
+            })?;
+        let pm_port = opts.port.filter(|&p| p > 0).unwrap_or(8084);
+        let active_mode = opts
+            .host_mode
+            .as_deref()
+            .map(|m| m.trim().to_ascii_lowercase())
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| "autoloader".to_string());
+        let is_elnino = active_mode == "elnino";
+
+        if !payloads::is_payload_manager_ready(&target_ip, pm_port).await {
+            return Err(format!(
+                "Payload Manager is not reachable at http://{target_ip}:{pm_port}. Make sure Payload Manager is running on your PS5."
+            ));
+        }
+
+        self.payload_manager_online.store(true, Ordering::SeqCst);
+        self.push_log(format!(
+            "[Provision] Starting Payload Manager (:{pm_port}) provisioning on {target_ip}..."
+        ))
+        .await;
+
+        let mut completed_steps: Vec<String> = Vec::new();
+        let mut warnings: Vec<String> = Vec::new();
+        let mut installed_by_id: HashMap<String, String> = HashMap::new();
+
+        let mirror_filenames = self.fetch_mirror_filenames().await;
+        let (running_procs, saved_payloads) =
+            payloads::fetch_processes_and_saved(&target_ip, pm_port).await;
+        let is_proc_running = |needles: &[&str]| -> bool {
+            running_procs
+                .iter()
+                .any(|p| needles.iter().any(|n| p.contains(n)))
+        };
+        let resolve_name = |id: &str, returned: Option<String>, fallback: &str| -> String {
+            returned
+                .filter(|s| !s.is_empty())
+                .or_else(|| mirror_filenames.get(id).cloned())
+                .unwrap_or_else(|| fallback.to_string())
+        };
+
+        // 1. Add PSPackForge Payloads Mirror source
+        if opts.add_pspackforge_mirror
+            || opts.install_autoloader_installer
+            || opts.install_nexhen
+            || opts.install_elfldr
+            || opts.install_kstuff_ng
+            || opts.install_zftpd
+            || opts.install_nanodns
+            || opts.install_helper
+            || opts.install_sync_clock
+            || opts.install_ddd_bypass
+            || opts.install_np_fake_signin
+            || opts.install_shadowmountplus
+            || opts.install_discord_ng
+        {
+            match payloads::add_repository_source(
+                &target_ip,
+                pm_port,
+                "pspackforge",
+                "PSPackForge Payloads Mirror",
+                PSPACKFORGE_PAYLOADS_MIRROR_URL,
+            )
+            .await
+            {
+                Ok(added) => {
+                    if opts.add_pspackforge_mirror {
+                        let msg = if added {
+                            "Added PSPackForge Payloads Mirror (payloads.pspackforge.com) to Payload Manager sources".to_string()
+                        } else {
+                            "PSPackForge Payloads Mirror already present in Payload Manager sources (multi-sources enabled)".to_string()
+                        };
+                        self.push_log(format!("[Provision] {msg}")).await;
+                        completed_steps.push(msg);
+                    }
+                }
+                Err(err) => {
+                    let warn = format!("Could not add PSPackForge Payloads Mirror source: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        // 2. Offline caching app (WebKit Autoloader or ElNino Offline PSPF00014)
+        if !is_elnino && opts.install_autoloader_installer {
+            match payloads::install_from_repository(
+                &target_ip,
+                pm_port,
+                "ps5-webkit-autoloader",
+                PSPACKFORGE_PAYLOADS_MIRROR_URL,
+            )
+            .await
+            {
+                Ok(returned) => {
+                    let name = resolve_name(
+                        "ps5-webkit-autoloader",
+                        returned,
+                        "ps5-webkit-autoloader_v0.9.0.elf",
+                    );
+                    let msg = format!(
+                        "Installed {name} from PSPackForge Payloads Mirror (offline caching)"
+                    );
+                    self.push_log(format!("[Provision] {msg}")).await;
+                    completed_steps.push(msg);
+                }
+                Err(err) => {
+                    let warn = format!("Failed installing ps5-webkit-autoloader: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+        if is_elnino && opts.install_elnino_offline_installer {
+            match self
+                .send_elnino_offline_installer_elf("payload_manager", &target_ip, pm_port)
+                .await
+            {
+                Ok(msg) => {
+                    let note = format!("Triggered ElNino Offline Media-Tab App (PSPF00014): {msg}");
+                    self.push_log(format!("[Provision] {note}")).await;
+                    completed_steps.push(note);
+                }
+                Err(err) => {
+                    let warn = format!("Could not launch ElNino Offline App (PSPF00014): {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        // 2c. Install nexHEN + auto-remove superseded standalone ELFs
+        if opts.install_nexhen {
+            match payloads::install_from_repository(
+                &target_ip,
+                pm_port,
+                "nexhen",
+                PSPACKFORGE_PAYLOADS_MIRROR_URL,
+            )
+            .await
+            {
+                Ok(returned) => {
+                    let name = resolve_name("nexhen", returned, "nexhen_v1.50.elf");
+                    installed_by_id.insert("nexhen".to_string(), name.clone());
+                    let msg = format!("Installed {name} (PSPackForge Mirror · queued for Load at Boot)");
+                    self.push_log(format!("[Provision] {msg}")).await;
+                    completed_steps.push(msg);
+
+                    for saved in &saved_payloads {
+                        let fname_lc = saved.filename.to_ascii_lowercase();
+                        let is_superseded = fname_lc.starts_with("kstuff")
+                            || fname_lc.starts_with("elfldr")
+                            || fname_lc.starts_with("klogsrv")
+                            || (!opts.install_sync_clock
+                                && (fname_lc.starts_with("ps5-sync-clock")
+                                    || fname_lc.starts_with("sync-clock")));
+                        if !is_superseded {
+                            continue;
+                        }
+                        if payloads::delete_payload(&target_ip, pm_port, &saved.path)
+                            .await
+                            .is_ok()
+                            || payloads::delete_payload(&target_ip, pm_port, &saved.filename)
+                                .await
+                                .is_ok()
+                        {
+                            let note = format!(
+                                "Removed superseded {} (bundled in nexHEN)",
+                                saved.filename
+                            );
+                            self.push_log(format!("[Provision] {note}")).await;
+                            completed_steps.push(note);
+                        }
+                    }
+                }
+                Err(err) => {
+                    let warn = format!("Failed installing nexhen from mirror: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        // 3. Install elfldr (skipped if nexHEN is selected)
+        if opts.install_elfldr && !opts.install_nexhen {
+            let elfldr_running = is_proc_running(&["elfldr"]);
+            match payloads::install_from_repository(
+                &target_ip,
+                pm_port,
+                "elfldr",
+                PSPACKFORGE_PAYLOADS_MIRROR_URL,
+            )
+            .await
+            {
+                Ok(returned) => {
+                    let name = resolve_name("elfldr", returned, "elfldr_v0.28.elf");
+                    if !elfldr_running {
+                        let _ = payloads::launch_payload(&target_ip, pm_port, &name).await;
+                    }
+                    installed_by_id.insert("elfldr".to_string(), name.clone());
+                    let msg = if elfldr_running {
+                        format!("Installed {name} (PSPackForge Mirror · already running)")
+                    } else {
+                        format!("Installed & launched {name} (PSPackForge Mirror)")
+                    };
+                    self.push_log(format!("[Provision] {msg}")).await;
+                    completed_steps.push(msg);
+                }
+                Err(err) => {
+                    let _ = ELFLDR_FALLBACK_URL;
+                    let warn = format!("Failed installing elfldr from mirror: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        // 4. Install & start zftpd (:2120) so FTP is ready for nanodns.ini
+        let mut ftp_ready = Self::wait_for_tcp_port(&target_ip, 2120, 1).await;
+        if opts.install_zftpd {
+            let zftpd_running = ftp_ready || is_proc_running(&["zftpd"]);
+            match payloads::install_from_repository(
+                &target_ip,
+                pm_port,
+                "zftpd",
+                PSPACKFORGE_PAYLOADS_MIRROR_URL,
+            )
+            .await
+            {
+                Ok(returned) => {
+                    let name = resolve_name("zftpd", returned, "zftpd_v1.8.1.elf");
+                    if !zftpd_running {
+                        let _ = payloads::launch_payload(&target_ip, pm_port, &name).await;
+                        ftp_ready = Self::wait_for_tcp_port(&target_ip, 2120, 12).await;
+                    } else {
+                        ftp_ready = true;
+                    }
+                    installed_by_id.insert("zftpd".to_string(), name.clone());
+                    let msg = format!(
+                        "Installed {name} (PSPackForge Mirror · FTP :2120 {})",
+                        if ftp_ready { "online" } else { "saved" }
+                    );
+                    self.push_log(format!("[Provision] {msg}")).await;
+                    completed_steps.push(msg);
+                }
+                Err(err) => {
+                    let warn = format!("Failed installing zftpd from mirror: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        // 5. Install standalone kstuff-ng / kstuff-ng-14xx (skipped if nexHEN is selected)
+        if opts.install_kstuff_ng && !opts.install_nexhen {
+            let (repo_id, fallback) = if is_elnino {
+                ("kstuff-ng-14xx", "kstuff-ng-14xx_v0.1.6.elf")
+            } else {
+                ("kstuff-ng", "kstuff-ng_v1.06.elf")
+            };
+            match payloads::install_from_repository(
+                &target_ip,
+                pm_port,
+                repo_id,
+                PSPACKFORGE_PAYLOADS_MIRROR_URL,
+            )
+            .await
+            {
+                Ok(returned) => {
+                    let name = resolve_name(repo_id, returned, fallback);
+                    installed_by_id.insert("kstuff-ng".to_string(), name.clone());
+                    let msg = format!("Installed {name} (PSPackForge Mirror · queued for Load at Boot)");
+                    self.push_log(format!("[Provision] {msg}")).await;
+                    completed_steps.push(msg);
+                }
+                Err(err) => {
+                    let warn = format!("Failed installing {repo_id} from mirror: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        // 5b. Install standalone klogsrv (skipped if nexHEN is selected)
+        if opts.install_klogsrv && !opts.install_nexhen {
+            let res = match payloads::install_from_repository(
+                &target_ip,
+                pm_port,
+                "klogsrv",
+                PSPACKFORGE_PAYLOADS_MIRROR_URL,
+            )
+            .await
+            {
+                Ok(v) => Ok(v),
+                Err(_) => {
+                    payloads::install_from_repository(
+                        &target_ip,
+                        pm_port,
+                        "klogsrv",
+                        OFFICIAL_PAYLOADS_MIRROR_URL,
+                    )
+                    .await
+                }
+            };
+            match res {
+                Ok(returned) => {
+                    let name = resolve_name("klogsrv", returned, "klogsrv_v0.9.elf");
+                    installed_by_id.insert("klogsrv".to_string(), name.clone());
+                    let msg = format!("Installed {name} (queued for Load at Boot)");
+                    self.push_log(format!("[Provision] {msg}")).await;
+                    completed_steps.push(msg);
+                }
+                Err(err) => {
+                    let warn = format!("Failed installing klogsrv: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        // 6. Install & start PSPackForge-Helper (:7773)
+        if opts.install_helper {
+            let helper_running = is_proc_running(&["pspf-helper", "pspackforge-helper"])
+                || payloads::is_helper_health_ready(&target_ip, 7773).await;
+            match payloads::install_from_repository(
+                &target_ip,
+                pm_port,
+                "pspackforge-helper",
+                PSPACKFORGE_PAYLOADS_MIRROR_URL,
+            )
+            .await
+            {
+                Ok(returned) => {
+                    let name =
+                        resolve_name("pspackforge-helper", returned, "PSPackForge-Helper.elf");
+                    if !helper_running {
+                        let _ = payloads::launch_payload(&target_ip, pm_port, &name).await;
+                    }
+                    let online = helper_running
+                        || Self::wait_for_tcp_port(&target_ip, 7773, 5).await;
+                    installed_by_id.insert("pspackforge-helper".to_string(), name.clone());
+                    let msg = format!(
+                        "Installed {name} (PSPackForge Mirror · :7773 {})",
+                        if online { "online" } else { "saved" }
+                    );
+                    self.push_log(format!("[Provision] {msg}")).await;
+                    completed_steps.push(msg);
+                }
+                Err(err) => {
+                    let warn = format!("Failed installing PSPackForge-Helper: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        // 7. Pre-write nanodns.ini (bind6=::) via FTP + install nanoDNS
+        if opts.install_nanodns {
+            let nanodns_running = is_proc_running(&["nanodns"]);
+            let mut ipv6_guard_ok = false;
+            if opts.nanodns_ipv6_guard && ftp_ready {
+                match payloads::write_nanodns_ini_over_ftp(&target_ip, 2120).await {
+                    Ok(()) => {
+                        ipv6_guard_ok = true;
+                        self.push_log(
+                            "[nanoDNS] Auto-configured /data/nanodns/nanodns.ini (bind6=::) for IPv6 leak protection."
+                                .to_string(),
+                        )
+                        .await;
+                    }
+                    Err(err) => {
+                        let warn = format!("Could not pre-write nanodns.ini (bind6=::): {err}");
+                        self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                        warnings.push(warn);
+                    }
+                }
+            }
+            match payloads::install_from_repository(
+                &target_ip,
+                pm_port,
+                "nanodns",
+                PSPACKFORGE_PAYLOADS_MIRROR_URL,
+            )
+            .await
+            {
+                Ok(returned) => {
+                    let name = resolve_name("nanodns", returned, "nanodns.elf");
+                    if !nanodns_running {
+                        let _ = payloads::launch_payload(&target_ip, pm_port, &name).await;
+                    }
+                    installed_by_id.insert("nanodns".to_string(), name.clone());
+                    let suffix = if ipv6_guard_ok {
+                        " · IPv6 leak guard bind6=:: configured"
+                    } else {
+                        ""
+                    };
+                    let msg = format!("Installed {name} (PSPackForge Mirror{suffix})");
+                    self.push_log(format!("[Provision] {msg}")).await;
+                    completed_steps.push(msg);
+                }
+                Err(err) => {
+                    let warn = format!("Failed installing nanodns: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        // 8. Additional mirror payloads (queued strictly for Load at Boot)
+        for (repo_id, enabled, fallback) in [
+            ("ps5-sync-clock-auto", opts.install_sync_clock, "ps5-sync-clock-auto_v1.0.elf"),
+            ("ps5-ddd-bypass", opts.install_ddd_bypass, "ps5-ddd-bypass_v1.0.elf"),
+            ("np-fake-signin", opts.install_np_fake_signin, "np-fake-signin_v1.0.elf"),
+            ("shadowmountplus", opts.install_shadowmountplus, "shadowmountplus_v1.6.elf"),
+            ("ps5-discord-ng", opts.install_discord_ng, "ps5-discord-ng_1.0.7.elf"),
+        ] {
+            if !enabled {
+                continue;
+            }
+            match payloads::install_from_repository(
+                &target_ip,
+                pm_port,
+                repo_id,
+                PSPACKFORGE_PAYLOADS_MIRROR_URL,
+            )
+            .await
+            {
+                Ok(returned) => {
+                    let name = resolve_name(repo_id, returned, fallback);
+                    installed_by_id.insert(repo_id.to_string(), name.clone());
+                    let msg = format!("Installed {name} (PSPackForge Mirror · queued for Load at Boot)");
+                    self.push_log(format!("[Provision] {msg}")).await;
+                    completed_steps.push(msg);
+                }
+                Err(err) => {
+                    let warn = format!("Failed installing {repo_id}: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        // 9. Ordered Load at Boot (AUTOLOAD_LIST) with !3000 delay after nexhen / kstuff-ng
+        let is_minimal = opts
+            .preset
+            .as_deref()
+            .map(|p| p.eq_ignore_ascii_case("minimal"))
+            .unwrap_or(false);
+        let ordered = build_ordered_autoload_list(is_minimal, &installed_by_id);
+        let mut final_autoload = Vec::new();
+        if opts.enable_autoload_at_boot && !ordered.is_empty() {
+            match payloads::set_autoload_config(&target_ip, pm_port, &ordered).await {
+                Ok(()) => {
+                    final_autoload = ordered.clone();
+                    let msg = format!("Enabled Load at Boot (AUTOLOAD_LIST): {}", ordered.join(", "));
+                    self.push_log(format!("[Provision] {msg}")).await;
+                    completed_steps.push(msg);
+                }
+                Err(err) => {
+                    let warn = format!("Failed updating AUTOLOAD_LIST: {err}");
+                    self.push_log(format!("[Provision] WARNING: {warn}")).await;
+                    warnings.push(warn);
+                }
+            }
+        }
+
+        if completed_steps.is_empty() && !warnings.is_empty() {
+            return Err(warnings.join(" · "));
+        }
+
+        let helper_online = is_proc_running(&["pspf-helper", "pspackforge-helper"])
+            || payloads::is_helper_health_ready(&target_ip, 7773).await;
+
+        self.push_log(format!(
+            "[Provision] Finished provisioning on {target_ip} ({} completed, {} warnings).",
+            completed_steps.len(),
+            warnings.len()
+        ))
+        .await;
+
+        Ok(ProvisionPs5Result {
+            host: target_ip,
+            completed_steps,
+            warnings,
+            autoload_list: final_autoload,
+            helper_online,
+        })
     }
 
     pub async fn send_custom_payload(
@@ -1337,10 +2330,45 @@ where
         return Ok(());
     }
 
+    if clean_path == "/pspf-helper.elf" {
+        let helper_res = match mgr.ensure_ps5_helper_elf().await {
+            Ok(p) => fs::read(&p).ok(),
+            Err(_) => None,
+        };
+        let (status_line, content_type, body) = match helper_res {
+            Some(bytes) if !bytes.is_empty() => (
+                "HTTP/1.1 200 OK",
+                "application/octet-stream",
+                bytes,
+            ),
+            _ => (
+                "HTTP/1.1 404 Not Found",
+                "text/plain; charset=utf-8",
+                b"Not Found".to_vec(),
+            ),
+        };
+        write_http_response(&mut stream, status_line, content_type, &body, method == "HEAD")
+            .await?;
+        mgr.push_log(format!("[{proto}] {method} {raw_path} -> {status_line}"))
+            .await;
+        return Ok(());
+    }
+
     let (status_line, content_type, body) = match resolve_safe_www_path(root, clean_path)
         .and_then(|target| fs::read(&target).ok().map(|bytes| (target, bytes)))
     {
-        Some((target, bytes)) => ("HTTP/1.1 200 OK", mime_for_path(&target), bytes),
+        Some((target, bytes)) => {
+            let final_bytes = if clean_path.eq_ignore_ascii_case("/payloads/autoloader.js") {
+                if let Ok(text) = String::from_utf8(bytes.clone()) {
+                    transform_autoloader_js_with_helper_hook(&text).into_bytes()
+                } else {
+                    bytes
+                }
+            } else {
+                bytes
+            };
+            ("HTTP/1.1 200 OK", mime_for_path(&target), final_bytes)
+        }
         None => (
             "HTTP/1.1 404 Not Found",
             "text/plain; charset=utf-8",
@@ -1350,8 +2378,25 @@ where
 
     write_http_response(&mut stream, status_line, content_type, &body, method == "HEAD").await?;
     if status_line == "HTTP/1.1 200 OK" && method.eq_ignore_ascii_case("GET") {
+        let lower_path = clean_path.to_ascii_lowercase();
         if clean_path == "/elfldr.elf" {
+            if !mgr.installer_elf_served.swap(true, Ordering::SeqCst) {
+                mgr.push_log(
+                    "[Host] ElNino elfldr.elf served to PS5 — waiting for elfldr (:9021) & Payload Manager (:8084)."
+                        .to_string(),
+                )
+                .await;
+            }
             mgr.elnino_elfldr_notify.notify_one();
+        } else if lower_path.contains("webkit-autoloader-installer") && lower_path.ends_with(".elf")
+        {
+            if !mgr.installer_elf_served.swap(true, Ordering::SeqCst) {
+                mgr.push_log(
+                    "[Host] WebKit Autoloader installer ELF served to PS5 — waiting for install & reboot."
+                        .to_string(),
+                )
+                .await;
+            }
         } else if clean_path == "/" || clean_path == "/index" || clean_path == "/index.html" {
             mgr.autoloader_visit_notify.notify_one();
         }
@@ -1359,6 +2404,110 @@ where
     mgr.push_log(format!("[{proto}] {method} {raw_path} -> {status_line}"))
         .await;
     Ok(())
+}
+
+/// Clean-room runtime transform for `payloads/autoloader.js` (never bundled or forked):
+/// pre-fetches `/pspf-helper.elf` before the kernel exploit and, after the upstream
+/// installer ELF finishes streaming to `127.0.0.1:9021`, best-effort streams
+/// `PSPackForge-Helper.elf` if loopback `elfldr` is still accepting connections.
+/// Falls back verbatim if upstream anchors change.
+pub fn transform_autoloader_js_with_helper_hook(raw: &str) -> String {
+    const STEP5_ANCHOR: &str = "  // Step 5: Run the selected exploit";
+    const STEP6_CALL: &str = "  await api.executePayload(autoloadCode, [elfName, elfBytes]);";
+    if !raw.contains(STEP5_ANCHOR) || !raw.contains(STEP6_CALL) {
+        return raw.to_string();
+    }
+    let prefetch_snippet = r#"  let pspfHelperBytes = null;
+  try {
+    const pspfResp = await fetch("/pspf-helper.elf");
+    if (pspfResp.ok) {
+      pspfHelperBytes = await pspfResp.arrayBuffer();
+    }
+  } catch (e) {}
+
+  // Step 5: Run the selected exploit"#;
+
+    let post_hook_snippet = r#"  await api.executePayload(autoloadCode, [elfName, elfBytes]);
+  try {
+    if (pspfHelperBytes && pspfHelperBytes.byteLength > 0) {
+      await new Promise((r) => setTimeout(r, 1500));
+      if (await isElfldrRunning(api)) {
+        await api.log("[*] Starting PSPackForge Helper (:7773)...", "info");
+        await api.executePayload(autoloadCode, ["PSPackForge-Helper.elf", pspfHelperBytes]);
+      }
+    }
+  } catch (e) {}"#;
+
+    raw.replacen(STEP5_ANCHOR, prefetch_snippet, 1)
+        .replacen(STEP6_CALL, post_hook_snippet, 1)
+}
+
+fn dir_size_bytes(path: &Path) -> u64 {
+    if !path.exists() {
+        return 0;
+    }
+    let Ok(meta) = fs::metadata(path) else {
+        return 0;
+    };
+    if meta.is_file() {
+        return meta.len();
+    }
+    let mut total = 0u64;
+    if let Ok(entries) = fs::read_dir(path) {
+        for entry in entries.flatten() {
+            total = total.saturating_add(dir_size_bytes(&entry.path()));
+        }
+    }
+    total
+}
+
+/// Builds the canonical Load at Boot (`AUTOLOAD_LIST`) sequence with a 3-second (`!3000`)
+/// delay right after `nexhen` / `kstuff-ng` and `ps5-discord-ng` always last.
+pub fn build_ordered_autoload_list(
+    is_minimal: bool,
+    installed_by_id: &HashMap<String, String>,
+) -> Vec<String> {
+    let ordered_ids: &[&str] = if is_minimal {
+        &[
+            "nexhen",
+            "elfldr",
+            "zftpd",
+            "kstuff-ng",
+            "klogsrv",
+            "pspackforge-helper",
+            "ps5-sync-clock-auto",
+            "ps5-ddd-bypass",
+        ]
+    } else {
+        &[
+            "nexhen",
+            "elfldr",
+            "kstuff-ng",
+            "klogsrv",
+            "pspackforge-helper",
+            "zftpd",
+            "nanodns",
+            "ps5-sync-clock-auto",
+            "ps5-ddd-bypass",
+            "np-fake-signin",
+            "shadowmountplus",
+            "ps5-discord-ng",
+        ]
+    };
+
+    let present: Vec<(&str, String)> = ordered_ids
+        .iter()
+        .filter_map(|&id| installed_by_id.get(id).map(|fname| (id, fname.clone())))
+        .collect();
+
+    let mut out = Vec::with_capacity(present.len() + 1);
+    for (idx, (id, fname)) in present.iter().enumerate() {
+        out.push(fname.clone());
+        if (*id == "kstuff-ng" || *id == "nexhen") && idx + 1 < present.len() {
+            out.push("!3000".to_string());
+        }
+    }
+    out
 }
 
 /// Serves clean-room offline AppCache & bundle endpoints for the user's
